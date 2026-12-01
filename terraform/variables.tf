@@ -26,6 +26,15 @@ variable "instance_type" {
   description = "EC2 instance type. Set by the instance_type workspace variable."
 }
 
+# Set by ../bootstrap as a workspace variable. Gives the instances the SSM
+# permissions Amazon Inspector needs to scan them for CVEs (Demo 2's finding).
+# Null locally, so a plain `terraform plan` doesn't need it.
+variable "instance_profile_name" {
+  type        = string
+  default     = null
+  description = "IAM instance profile with AmazonSSMManagedInstanceCore, for Inspector scanning."
+}
+
 # Demo 2 changes this. It lives in terraform.tfvars in Git, so the fix goes
 # through a pull request. Do NOT also create an ami_id workspace variable:
 # workspace variables override terraform.tfvars and the PR would have no effect.

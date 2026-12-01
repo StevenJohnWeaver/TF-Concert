@@ -4,7 +4,8 @@
 
 - [ ] Full dry run of both demos, then `scripts/reset.sh`
 - [ ] Backup videos recorded and saved locally (not only in the cloud)
-- [ ] Concert Protect shows the AMI finding on the demo instances
+- [ ] Inspector shows CVEs on the demo instances, and the latest ingestion run of *Fetch Scan files from AWS Inspector* succeeded
+- [ ] Concert Protect shows the finding on the demo instances (note the CVE to lead with)
 - [ ] Team token and GitHub token not expiring this week
 
 ## T-30 minutes
@@ -83,6 +84,7 @@ vulnerable image back, and the policy, correctly, won't allow that. So:
 2. `source .env && scripts/reset.sh --ami "$VULNERABLE_AMI"`. This commits to `main` and closes leftover `concert/*` PRs.
 3. Confirm the resulting run in HCP Terraform.
 4. Remove the vulnerable AMI from `approved_amis` and run `terraform apply` in `bootstrap/` again.
+5. Wait for Inspector to scan the new instances (Inspector → Resources coverage), then rerun *Fetch Scan files from AWS Inspector* so Protect shows the finding again.
 
 Or keep a third AMI around and treat each rehearsal as "patched → newer patched".
 

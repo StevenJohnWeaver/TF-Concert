@@ -38,6 +38,7 @@ resource "aws_instance" "app" {
   instance_type          = var.instance_type
   subnet_id              = element(sort(data.aws_subnets.default.ids), count.index)
   vpc_security_group_ids = [aws_security_group.app.id]
+  iam_instance_profile   = var.instance_profile_name # SSM, so Inspector can scan
 
   metadata_options {
     http_tokens = "required"

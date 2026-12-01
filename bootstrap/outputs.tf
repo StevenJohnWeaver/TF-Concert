@@ -15,3 +15,28 @@ output "concert_team_token" {
   value       = tfe_team_token.concert.token
   sensitive   = true
 }
+
+# --- Inputs for Concert's "Fetch Scan files from AWS Inspector" workflow ---
+
+output "inspector_workflow_inputs" {
+  description = "Values for the Fetch Scan files from AWS Inspector workflow. NOTE: its BUCKET_ARN input is passed to Inspector as the KMS key ARN."
+  value = var.enable_inspector ? {
+    BUCKET_NAME             = aws_s3_bucket.inspector_reports[0].bucket
+    BUCKET_ARN              = aws_kms_key.inspector_reports[0].arn # yes, the KMS key ARN
+    aws_region              = var.aws_region
+    keyPrefix               = "reports"
+    REPORT_FORMAT           = "JSON"
+    is_s3_regional_endpoint = true
+  } : null
+}
+
+output "concert_aws_access_key_id" {
+  description = "Access Key Id for Concert's Amazon Web Services authentication."
+  value       = var.enable_inspector ? aws_iam_access_key.concert[0].id : null
+}
+
+output "concert_aws_secret_access_key" {
+  description = "Secret Access Key for Concert's Amazon Web Services authentication. `terraform output -raw concert_aws_secret_access_key`"
+  value       = var.enable_inspector ? aws_iam_access_key.concert[0].secret : null
+  sensitive   = true
+}

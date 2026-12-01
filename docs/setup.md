@@ -65,6 +65,70 @@ Then:
 terraform output -raw concert_team_token   # -> TFC_TOKEN, and a Concert credential
 ```
 
+## 3b. Real findings: Amazon Inspector → Concert Protect
+
+Demo 2 opens on a Concert Protect finding, so Protect needs real
+vulnerability data on the demo instances. The bootstrap (`bootstrap/inspector.tf`)
+already did the AWS side:
+
+- an SSM instance profile on the app instances (Inspector scans EC2 through Systems Manager);
+- Inspector EC2 scanning turned on (`manage_inspector_enablement = false` if your account's Inspector is managed elsewhere);
+- an S3 bucket and KMS key for findings reports;
+- an IAM user that Concert uses to fetch reports.
+
+The instance profile reaches the instances on the next workspace run, as an
+in-place update. If you deployed before adding it, queue a run and confirm it.
+
+**1. Wait for Inspector to scan.** In the AWS console, go to Inspector →
+Resources coverage → EC2. Both instances should show as *Actively monitoring*,
+then findings appear under Findings → By instance. If coverage says *Unmanaged
+EC2 instance*, SSM can't reach them yet: give it 10–15 minutes after the
+profile is attached. If you picked an AMI that's only a few months old,
+there may be few findings; an older AL2023 release gives a better story.
+
+**2. Import the AWS integration into Concert Workflows.** It isn't in your
+integrations list. On Concert Workflows 3.1.0, use the `.ssi.zip` package
+from [automation-library.ibm.com/integrations/AWS](https://automation-library.ibm.com/integrations/AWS)
+(PLI packages need 3.2.0+), then Integrations → **Import**.
+
+**3. Create the AWS authentication.** Authentications → Create → Service
+**Amazon Web Services**:
+
+```bash
+cd bootstrap
+terraform output concert_aws_access_key_id
+terraform output -raw concert_aws_secret_access_key
+```
+
+Leave Session Token empty. Test it.
+
+**4. Import IBM's ingestion workflow.** Download
+[`Fetch_Scan_files_from_AWS_Inspector.zip`](https://raw.githubusercontent.com/IBM/Concert/refs/tags/v3.1.0/concert-workflows/Vulnerability/Scans/Fetch_Scan_files_from_AWS_Inspector.zip)
+(IBM's v3.1.0 template, matching your Concert version) and import it in
+Concert Workflows.
+
+**5. Run it** with the values from `terraform output inspector_workflow_inputs`:
+
+| Input | Value |
+|---|---|
+| `awsAuth` | the AWS authentication's authKey |
+| `aws_region` | e.g. `us-east-1` |
+| `BUCKET_NAME` | `inspector_workflow_inputs.BUCKET_NAME` |
+| `BUCKET_ARN` | **the KMS key ARN** (`inspector_workflow_inputs.BUCKET_ARN`). The template passes this input to Inspector as `kmsKeyArn`, whatever its name says. |
+| `keyPrefix` | `reports` |
+| `REPORT_FORMAT` | `JSON` |
+| `is_s3_regional_endpoint` | `true` |
+
+The workflow asks Inspector for a findings report, waits for it in S3, and
+uploads it to Concert as a VM scan. The upload block in the template has no
+auth input, so it uses Concert Workflows' own connection to Concert. If that
+step fails with an auth error, set its `authKey` to your IBM Concert API Key
+authentication.
+
+**6. Check Concert Protect.** The instances' CVEs should appear, with the
+instances tagged `tfc_workspace = concert-demo-app`. Note the CVE you want to
+lead with on stage.
+
 ## 4. Test every call with curl (the scripts)
 
 ```bash
@@ -100,12 +164,16 @@ an unlisted instance type, and an unapproved AMI.
 
 ## 5. Concert credentials
 
-Store two credentials in Concert:
+Store these credentials in Concert (Workflows → Authentications):
 
 - **HCP Terraform team token** (from step 3). Concert gets the team's access,
   and that team can only write to `concert-demo-app`.
 - **GitHub token**: a fine-grained PAT (or GitHub App) on this repo only, with
   Contents read/write, Pull requests read/write and Commit statuses read.
+- **IBM Concert API Key**: for the Action Insights blocks that update the
+  remediation action (Demo 2, step 13).
+- **Amazon Web Services**: the access key from `bootstrap` (step 3b), for the
+  Inspector ingestion workflow.
 
 ## 6. Build the Concert workflows
 

@@ -14,3 +14,9 @@ aws_region = "us-east-1"
 # forces replacement, which counts as a create), so the running stack is not
 # blocked.
 approved_amis = ["ami-REPLACE_WITH_PATCHED_AMI"]
+
+# Amazon Inspector for Demo 2's finding (inspector.tf). Set
+# manage_inspector_enablement = false if Inspector is already on or managed by
+# a delegated administrator account.
+enable_inspector            = true
+manage_inspector_enablement = true

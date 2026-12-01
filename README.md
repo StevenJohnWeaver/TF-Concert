@@ -15,7 +15,8 @@ Terraform: Demo Flow & Speaker Notes*.
 
 ```
 terraform/          App stack the workspace manages (2 × EC2, tagged tfc_workspace/tfc_org)
-bootstrap/          One-time setup: workspace, variables, AWS dynamic creds, policy set, Concert team + token
+bootstrap/          One-time setup: workspace, variables, AWS dynamic creds, policy set, Concert team + token,
+                    and Amazon Inspector (scanning, report bucket + KMS key, Concert's AWS key) for Demo 2's finding
 policies/           Both guardrails in Terraform policy (*.policy.hcl), read by a VCS-backed tfpolicy policy set
 policy-tests/       Test cases for them (`tfpolicy test --policies=policies --tests=policy-tests`)
 scripts/            Every API call in both demos, as curl + jq. These are the "test with curl first" step,
@@ -43,7 +44,8 @@ Then follow [docs/setup.md](docs/setup.md).
 
 - **Concert never runs Terraform.** It only calls the HCP Terraform and GitHub APIs.
 - **Concert's identity is a team token** for a team with write access to this one workspace and nothing else.
-- **No static cloud keys.** The workspace uses AWS dynamic provider credentials (OIDC), and the IAM role trusts only this workspace.
+- **Demo 2's finding is real.** Amazon Inspector scans the instances on the older AMI, and IBM's *Fetch Scan files from AWS Inspector* workflow loads the CVEs into Concert Protect.
+- **No static keys in HCP Terraform.** The workspace uses AWS dynamic provider credentials (OIDC), and the IAM role trusts only this workspace. The one static AWS key in the kit is Concert's Inspector-reports user (the IBM AWS integration takes an access key), limited to report export and reading that bucket.
 - **Policies are Terraform policy (tfpolicy),** HashiCorp's HCL-based framework: `mandatory` enforcement, a VCS-backed policy set, Terraform 1.17+ on the workspace.
 - **Auto-apply is off,** so the approval beat always happens. Concert can confirm through the API after its own approval step, or a human clicks Confirm.
 - **`instance_type` is a workspace variable** (Demo 1 edits it through the API). **`ami_id` lives in `terraform.tfvars`** (Demo 2 edits it through a PR). Don't create an `ami_id` workspace variable: it would override the file. `preflight.sh` checks for this.

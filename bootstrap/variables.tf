@@ -61,3 +61,15 @@ variable "approved_amis" {
   type        = list(string)
   description = "AMIs new instances may use (policy set parameter for the approved-amis policy). Include the PATCHED AMI; leave the vulnerable one out."
 }
+
+variable "enable_inspector" {
+  type        = bool
+  default     = true
+  description = "Set up Amazon Inspector so Demo 2 starts from a real CVE finding (see inspector.tf)."
+}
+
+variable "manage_inspector_enablement" {
+  type        = bool
+  default     = true
+  description = "Turn Inspector EC2 scanning on from here. Set false if a delegated administrator manages Inspector for the account, or it is already on."
+}

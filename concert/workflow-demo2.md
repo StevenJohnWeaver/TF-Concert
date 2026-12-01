@@ -5,6 +5,17 @@ the same pattern as IBM's own **remediation action** templates in the
 Automation Library, so the workflow fits into Concert Protect the way IBM
 designed it. Research and sources: [`docs/research.md`](../docs/research.md).
 
+## Before the demo: get the finding into Concert Protect
+
+Protect only knows about vulnerabilities that have been ingested. The kit uses
+Amazon Inspector on the demo instances, plus IBM's **Fetch Scan files from
+AWS Inspector** workflow, to make the finding real. Setup and input values are
+in [`docs/setup.md`, step 3b](../docs/setup.md#3b-real-findings-amazon-inspector--concert-protect).
+Remember that its `BUCKET_ARN` input takes the **KMS key ARN**.
+
+Run the ingestion workflow again after each full reset, once Inspector has
+rescanned the instances that are back on the vulnerable AMI.
+
 ## How Concert Protect hands work to a workflow
 
 There's no "on new finding, run workflow X" push trigger in IBM's templates.
