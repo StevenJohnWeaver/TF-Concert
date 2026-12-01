@@ -1,0 +1,31 @@
+# Demo 2 policy (OPA flavour). Query: data.terraform.policies.approved_amis.deny
+#
+# This is a Terraform template: ../../bootstrap renders the approved AMI list
+# into it, because HCP Terraform OPA policies take no parameters.
+
+package terraform.policies.approved_amis
+
+import future.keywords.contains
+import future.keywords.if
+import future.keywords.in
+
+approved_amis := ${approved_amis_json}
+
+ami_changing(rc) if {
+	rc.change.before == null
+}
+
+ami_changing(rc) if {
+	rc.change.before.ami != rc.change.after.ami
+}
+
+deny contains msg if {
+	some rc in input.plan.resource_changes
+	rc.type == "aws_instance"
+	rc.mode == "managed"
+	some action in rc.change.actions
+	action in {"create", "update"}
+	ami_changing(rc)
+	not rc.change.after.ami in approved_amis
+	msg := sprintf("%s would use AMI %s, which is not on the approved image list", [rc.address, rc.change.after.ami])
+}

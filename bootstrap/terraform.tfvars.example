@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is git-ignored.
+
+tfc_org     = "your-hcp-terraform-org"
+github_repo = "your-github-org/concert-hcp-terraform-demo"
+
+# One of these two (HCP Terraform > Settings > Providers / GitHub App):
+vcs_oauth_token_id = "ot-XXXXXXXXXXXXXXXX"
+# github_app_installation_id = "ghain-XXXXXXXXXXXXXXXX"
+
+aws_region    = "us-east-1"
+policy_engine = "sentinel" # or "opa"
+
+# The PATCHED image only. The vulnerable image the stack starts on stays OFF
+# this list; the policy only checks instances whose AMI is changing, so the
+# running stack is not blocked.
+approved_amis = ["ami-REPLACE_WITH_PATCHED_AMI"]

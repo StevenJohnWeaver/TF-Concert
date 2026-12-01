@@ -1,0 +1,15 @@
+resource_changes = {
+	"aws_instance.app[0]": {
+		"address": "aws_instance.app[0]",
+		"mode":    "managed",
+		"type":    "aws_instance",
+		"change": {
+			"actions": ["update"],
+			"before":  {"ami": "ami-vulnerable", "instance_type": "t3.micro"},
+			"after": {
+				"ami":           "ami-vulnerable",
+				"instance_type": "m5.2xlarge",
+			},
+		},
+	},
+}
