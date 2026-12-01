@@ -46,9 +46,9 @@ fields that contain a dash need bracket notation, e.g.
 | 4 | `CreateRun` | Terraform → Runs → **Create a Run** | Body **B** | `$CreateRun.result.data.id` |
 | 5 | `GetRun` (in a loop) | Terraform → Runs → **Get Run Details** | `run_id`; wait 5–10 s between calls | `status`, `actions["is-confirmable"]` |
 | 6 | branch | If / else | see below | |
-| 6a | `TaskStages` | Terraform → Task Stages and Results → **List the Task Stages in a Run** | `run_id` | stage ids |
-| 6b | `PolicyEvals` | Terraform → Policy Evaluations → **List Policy Evaluations in the Task Stage** | `task_stage_id` | evaluation ids |
-| 6c | `Outcomes` | Terraform → Policy Evaluations → **List Policy Outcomes** | `policy_evaluation_id` | `data[].attributes.outcomes[]` → `policy_name`, `status`, `description` |
+| 6a | `TfPolicyEvals` | generic HTTP request (see note) | `GET /api/v2/runs/{run_id}/tf-policy-evaluations` | `data[].id`, `attributes.status` (`passed` / `failed`) |
+| 6b | `TfPolicyOutcomes` | generic HTTP request | `GET /api/v2/tf-policy-evaluations/{id}/tf-policy-set-outcomes` | `attributes["result-count"]["mandatory-failed"]`, `attributes["policy-set-result-url"]` |
+| 6c | `TfPolicyResults` | generic HTTP request, no auth header | `GET` the `policy-set-result-url` (expires after 30 minutes) | JSON array: `policy_name`, `status`, and `error_message` inside `diagnostics` |
 | 7a | approval | Concert approval / user task (optional) | | |
 | 7b | `ApplyRun` | Terraform → Runs → **Apply a Run** | `run_id`, Body `{"comment":"Approved in IBM Concert"}` | |
 | 7c | `DiscardRun` | Terraform → Runs → **Discard a Run** | `run_id`, Body `{"comment":"Declined in IBM Concert"}` | |
@@ -80,15 +80,26 @@ Stop polling when **any** of these is true:
 - `actions["is-confirmable"] == true`: plan and policies passed, and the run is waiting for apply
 - `status` is one of `errored`, `discarded`, `canceled`, `planned_and_finished`, `policy_override`, `post_plan_awaiting_decision`
 
-With agent-based policy evaluation (what `bootstrap/` sets up), the last
-status before apply is usually `post_plan_completed`, not one of the statuses
-in the original guide. Checking `is-confirmable` covers every case.
+With Terraform policy, the last status before apply is usually
+`tf_policy_checked` (or `cost_estimated` / `post_plan_completed` if those
+stages run), not one of the statuses in the original guide. Checking
+`is-confirmable` covers every case.
+
+**Note on steps 6a–6c:** Terraform policy results have their own API
+(`tf-policy-evaluations`), separate from the Sentinel/OPA *Policy Evaluations*
+blocks in the HashiCorp integration. Version 1.0.67 has no blocks for the new
+endpoints yet, so use Concert Workflows' generic HTTP request block with the
+same team token (`Authorization: Bearer …`, `Content-Type:
+application/vnd.api+json`). Or skip 6a–6c on stage and point at the policy
+result in the HCP Terraform run page. Check the Automation Library for a newer
+HashiCorp package that adds Terraform policy blocks.
 
 ### Step 6 branching
 
 | Condition | Meaning | Next |
 |---|---|---|
-| `status == errored` | Hard-mandatory policy failed (or a plan error) | 6a → 6c to get the policy name and message. Report **"Blocked by policy"** and end. |
+| `status == errored` | A `mandatory` Terraform policy failed (or a plan error) | Optional: 6a → 6c for the policy name and message. Report **"Blocked by policy"** with the run URL and end. |
+| `status == tf_policy_override` | A `mandatory_overridable` policy failed | Not used in this demo (both policies are `mandatory`). |
 | `status == planned_and_finished` | Nothing to change | Report "no change" and end. |
 | confirmable, `apply_via == ui` | Waiting for a human in HCP Terraform | Go to step 8. |
 | confirmable, `apply_via == api` | Concert approves | 7a, then 7b or 7c. |

@@ -57,17 +57,7 @@ variable "initial_instance_type" {
   default = "t3.micro"
 }
 
-variable "policy_engine" {
-  type        = string
-  default     = "sentinel"
-  description = "sentinel or opa."
-  validation {
-    condition     = contains(["sentinel", "opa"], var.policy_engine)
-    error_message = "policy_engine must be sentinel or opa."
-  }
-}
-
 variable "approved_amis" {
   type        = list(string)
-  description = "AMIs new instances may use. Include the PATCHED AMI; leave the vulnerable one out."
+  description = "AMIs new instances may use (policy set parameter for the approved-amis policy). Include the PATCHED AMI; leave the vulnerable one out."
 }

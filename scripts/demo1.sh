@@ -38,7 +38,7 @@ step "5. Wait for plan and policy checks"
 STATUS=$(wait_run "$RUN_ID" decision)
 
 step "6. Policy result"
-if tfc_policy_report "$RUN_ID" && [[ "$STATUS" != errored ]]; then
+if tfc_policy_report "$RUN_ID" && [[ "$STATUS" != errored && "$STATUS" != tf_policy_override ]]; then
 	ok "all policies passed"
 else
 	fail "BLOCKED BY POLICY — HCP Terraform refused the change (run status: $STATUS)"

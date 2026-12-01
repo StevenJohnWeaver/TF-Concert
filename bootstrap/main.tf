@@ -7,7 +7,8 @@
 #   - the demo project and VCS-backed workspace (auto-apply OFF)
 #   - the instance_type workspace variable Concert edits in Demo 1
 #   - AWS dynamic provider credentials (OIDC provider + IAM role) for the workspace
-#   - a hard-mandatory policy set (Sentinel or OPA) attached to the workspace
+#   - a Terraform policy (tfpolicy) policy set, read from policies/ in this repo,
+#     attached to the workspace
 #   - a "concert" team with write access to that workspace only, and its token
 
 terraform {
@@ -15,7 +16,7 @@ terraform {
   required_providers {
     tfe = {
       source  = "hashicorp/tfe"
-      version = "~> 0.60"
+      version = ">= 0.83.0" # Terraform policy (tfpolicy) policy sets went GA in 0.83.0
     }
     aws = {
       source  = "hashicorp/aws"
@@ -52,6 +53,7 @@ resource "tfe_workspace" "app" {
   auto_apply        = false # an approval step in HCP Terraform is part of the story
   queue_all_runs    = false
   working_directory = "terraform"
+  terraform_version = "~> 1.17.0" # Terraform policy needs Terraform 1.17 or later
   trigger_patterns  = ["terraform/**/*"]
 
   # Speculative plans on pull requests (Demo 2) are on by default for VCS
@@ -164,46 +166,28 @@ resource "aws_iam_role_policy_attachment" "tfc_run_ec2" {
 }
 
 # --------------------------------------------------------------------------
-# Policy set (hard-mandatory, so a bad change visibly fails)
+# Policy set: Terraform policy (tfpolicy), read from policies/ in this repo
 # --------------------------------------------------------------------------
-
-locals {
-  sentinel_dir = "${path.module}/../policies/sentinel"
-  opa_dir      = "${path.module}/../policies/opa"
-  use_opa      = var.policy_engine == "opa"
-}
-
-resource "tfe_policy" "instance_types" {
-  name         = "restrict-instance-types"
-  description  = "Only t3.micro / t3.small / t3.medium (Demo 1)"
-  kind         = var.policy_engine
-  enforce_mode = "hard-mandatory"
-  policy       = local.use_opa ? file("${local.opa_dir}/restrict_instance_types.rego") : file("${local.sentinel_dir}/restrict-instance-types.sentinel")
-  query        = local.use_opa ? "data.terraform.policies.instance_types.deny" : null
-}
-
-resource "tfe_policy" "approved_amis" {
-  name         = "approved-amis"
-  description  = "New or changed instances must use an approved AMI (Demo 2)"
-  kind         = var.policy_engine
-  enforce_mode = "hard-mandatory"
-  policy = local.use_opa ? templatefile("${local.opa_dir}/approved_amis.rego.tftpl", {
-    approved_amis_json = jsonencode(var.approved_amis)
-  }) : file("${local.sentinel_dir}/approved-amis.sentinel")
-  query = local.use_opa ? "data.terraform.policies.approved_amis.deny" : null
-}
 
 resource "tfe_policy_set" "demo" {
   name          = "concert-demo-guardrails"
   description   = "Guardrails every change to the demo app must pass, whoever requests it"
-  kind          = var.policy_engine
-  agent_enabled = true
-  policy_ids    = [tfe_policy.instance_types.id, tfe_policy.approved_amis.id]
+  kind          = "tfpolicy"
+  policies_path = "policies"
   workspace_ids = [tfe_workspace.app.id]
+
+  # Terraform policy sets are VCS-backed. Enforcement levels live in the
+  # .policy.hcl files (both policies are "mandatory").
+  vcs_repo {
+    identifier                 = var.github_repo
+    branch                     = var.github_branch
+    oauth_token_id             = var.vcs_oauth_token_id
+    github_app_installation_id = var.github_app_installation_id
+  }
 }
 
+# Sets `input "approved_amis"` in policies/approved-amis.policy.hcl.
 resource "tfe_policy_set_parameter" "approved_amis" {
-  count         = local.use_opa ? 0 : 1
   policy_set_id = tfe_policy_set.demo.id
   key           = "approved_amis"
   value         = jsonencode(var.approved_amis)

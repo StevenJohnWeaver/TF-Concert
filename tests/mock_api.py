@@ -56,9 +56,9 @@ def make_run(message, commit_sha):
     ami = tfvars_ami(commit_sha)
     failures = []
     if itype not in ALLOWED_TYPES:
-        failures.append(("restrict-instance-types", f"aws_instance.app requests {itype}"))
+        failures.append(("restrict-instance-types", f"Instance type {itype} is not allowed. Allowed types: t3.micro, t3.small, t3.medium."))
     if ami != S["applied"]["ami"] and ami not in APPROVED_AMIS:
-        failures.append(("approved-amis", f"aws_instance.app would use unapproved {ami}"))
+        failures.append(("approved-amis", f"AMI {ami} is not on the approved image list."))
     changes = itype != S["applied"]["instance_type"] or ami != S["applied"]["ami"]
     S["runs"][rid] = dict(id=rid, message=message, sha=commit_sha, itype=itype, ami=ami,
                           failures=failures, changes=changes, step=0, status="pending",
@@ -71,17 +71,18 @@ def advance(r):
     """Move a run one status forward per poll."""
     if r["status"] in ("applied", "errored", "discarded", "planned_and_finished"):
         return
-    seq = ["pending", "planning", "planned", "post_plan_running"]
+    seq = ["pending", "planning", "planned", "post_plan_running"]  # last = "policy evaluating"
     if r["status"] in seq[:-1]:
         r["status"] = seq[seq.index(r["status"]) + 1]
     elif r["status"] == "post_plan_running":
+        # Terraform policy runs after the plan; a mandatory failure errors the run
         if r["failures"]:
             r["status"] = "errored"
         elif not r["changes"]:
             r["status"] = "planned_and_finished"
         else:
-            r["status"] = "post_plan_completed"
-    elif r["status"] == "post_plan_completed" and r["confirmed"]:
+            r["status"] = "tf_policy_checked"
+    elif r["status"] == "tf_policy_checked" and r["confirmed"]:
         r["status"] = "applying"
     elif r["status"] == "applying":
         r["status"] = "applied"
@@ -91,8 +92,8 @@ def advance(r):
 def run_json(r):
     return {"id": r["id"], "type": "runs",
             "attributes": {"status": r["status"], "message": r["message"],
-                           "actions": {"is-confirmable": r["status"] == "post_plan_completed",
-                                       "is-discardable": r["status"] == "post_plan_completed"}},
+                           "actions": {"is-confirmable": r["status"] == "tf_policy_checked",
+                                       "is-discardable": r["status"] == "tf_policy_checked"}},
             "relationships": {"configuration-version": {"data": {"id": "cv-" + r["id"], "type": "configuration-versions"}}}}
 
 
@@ -126,7 +127,7 @@ class H(BaseHTTPRequestHandler):
     def route(self, m):
         u = urlparse(self.path)
         p, q = u.path, u.query
-        if not self.headers.get("Authorization", "").startswith("Bearer "):
+        if not p.startswith("/archivist/") and not self.headers.get("Authorization", "").startswith("Bearer "):
             return self.send(401, {"errors": [{"title": "unauthorized"}]})
         # ---------------- HCP Terraform ----------------
         if p == f"/api/v2/organizations/{ORG}/workspaces/{WS}" and m == "GET":
@@ -159,19 +160,27 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/api/v2/runs/") and p.endswith("/actions/discard"):
             S["runs"][parts[4]]["status"] = "discarded"
             return self.send(202, {})
-        if p.startswith("/api/v2/runs/") and p.endswith("/policy-checks"):
-            return self.send(200, {"data": []})
-        if p.startswith("/api/v2/runs/") and p.endswith("/task-stages"):
-            return self.send(200, {"data": [{"id": "ts-" + parts[4], "type": "task-stages"}]})
-        if p.startswith("/api/v2/task-stages/") and p.endswith("/policy-evaluations"):
-            return self.send(200, {"data": [{"id": "poleval-" + parts[4][3:], "type": "policy-evaluations"}]})
-        if p.startswith("/api/v2/policy-evaluations/") and p.endswith("/policy-set-outcomes"):
-            r = S["runs"][parts[4].replace("poleval-", "")]
-            failed = {n for n, _ in r["failures"]}
-            outcomes = [{"policy_name": n, "status": "failed" if n in failed else "passed",
-                         "description": next((d for f, d in r["failures"] if f == n), "")}
-                        for n in ("restrict-instance-types", "approved-amis")]
-            return self.send(200, {"data": [{"attributes": {"policy-set-name": "concert-demo-guardrails", "outcomes": outcomes}}]})
+        if p.startswith("/api/v2/runs/") and p.endswith("/tf-policy-evaluations"):
+            r = S["runs"][parts[4]]
+            st = "failed" if r["failures"] else "passed"
+            return self.send(200, {"data": [{"id": "tfpeval-" + r["id"], "type": "tf-policy-evaluations",
+                                             "attributes": {"status": st, "stage-type": "Plan"}}]})
+        if p.startswith("/api/v2/tf-policy-evaluations/") and p.endswith("/tf-policy-set-outcomes"):
+            r = S["runs"][parts[4].replace("tfpeval-", "")]
+            n = len(r["failures"])
+            host = self.headers.get("Host")
+            return self.send(200, {"data": [{"id": "tfpsout-" + r["id"], "type": "tf-policy-set-outcomes", "attributes": {
+                "policy-set-name": "concert-demo-guardrails",
+                "result-count": {"passed": 2 - n, "mandatory-failed": n, "mandatory-overridable-failed": 0,
+                                 "advisory-failed": 0, "errored": 0, "unknown": 0},
+                "policy-set-result-url": f"http://{host}/archivist/{r['id']}"}}]})
+        if p.startswith("/archivist/"):
+            r = S["runs"][parts[2]]
+            failed = dict(r["failures"])
+            return self.send(200, [{"policy_name": n, "enforcement_level": "mandatory", "file_name": n + ".policy.hcl",
+                                    "status": "failed" if n in failed else "passed",
+                                    "diagnostics": [{"summary": "Policy failed", "error_message": failed[n]}] if n in failed else []}
+                                   for n in ("restrict-instance-types", "approved-amis")])
         # ---------------- GitHub ----------------
         g = f"/gh/repos/{REPO}"
         if p == g and m == "GET":

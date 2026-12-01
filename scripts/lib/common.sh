@@ -142,15 +142,17 @@ run_url() { echo "$TFC_ADDR/app/$TFC_ORG/workspaces/$TFC_WORKSPACE/runs/$1"; }
 # Statuses where the run is finished for good.
 TERMINAL_STATUSES=" applied errored discarded canceled force_canceled planned_and_finished planned_and_saved policy_soft_failed "
 # Statuses where the run is waiting on a human decision other than a plain apply.
-DECISION_STATUSES=" policy_override post_plan_awaiting_decision pre_apply_awaiting_decision "
+DECISION_STATUSES=" tf_policy_override policy_override post_plan_awaiting_decision pre_apply_awaiting_decision "
 
 # wait_run RUN_ID [until]  -> prints final status on stdout (progress on stderr)
 #   until = "decision" (default): stop when the run is confirmable, needs a
 #           decision, or is finished. This is the Demo 1/2 "plan + policy done" point.
 #   until = "final": stop only on a terminal status (after apply).
-# More robust than matching the status list in the speaker notes: with cost
-# estimation or agent-based policy evaluation, the last pre-apply status may be
-# cost_estimated or post_plan_completed, so we also stop on is-confirmable.
+# More robust than matching a list of status names: depending on which stages
+# run (Terraform policy, cost estimation, run tasks), the last pre-apply status
+# may be tf_policy_checked, cost_estimated or post_plan_completed, so we also
+# stop on is-confirmable. A mandatory Terraform policy failure ends the run as
+# errored; a mandatory_overridable one pauses it in tf_policy_override.
 wait_run() {
 	local run_id="$1" mode="${2:-decision}" json status confirmable last=""
 	while :; do
@@ -171,44 +173,42 @@ wait_run() {
 	echo "$status"
 }
 
-# Prints a one-line policy summary per failed/passed policy and returns
-# 0 if every policy passed, 1 if anything failed. Handles both legacy Sentinel
-# policy checks and agent-based policy evaluations (OPA, or Sentinel with
-# agent_enabled = true, which is what ../bootstrap configures).
+# Prints a policy summary for the run and returns 0 if every Terraform policy
+# (tfpolicy) evaluation passed, 1 if anything failed. Uses the Terraform policy
+# evaluations API, which is separate from the Sentinel/OPA task-stage API:
+#   GET /runs/{id}/tf-policy-evaluations
+#   GET /tf-policy-evaluations/{id}/tf-policy-set-outcomes
+#   then each outcome's policy-set-result-url for policy names and messages.
 tfc_policy_report() {
-	local run_id="$1" failed=0 pc eval_ids id stage
-	# Legacy Sentinel policy checks
-	pc=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/policy-checks" || echo '{"data":[]}')
-	while read -r id; do
-		[[ -z "$id" ]] && continue
-		local st
-		st=$(jq -r --arg id "$id" '.data[] | select(.id==$id) | .attributes.status' <<<"$pc")
-		info "policy check $id: $st"
-		[[ "$st" == passed ]] || failed=1
-		SHOW_CALLS=0 tfc GET "/policy-checks/$id/output" 2>/dev/null | sed 's/^/      /' || true
-	done < <(jq -r '.data[]?.id' <<<"$pc")
-
-	# Agent-based policy evaluations. Same three calls as the native Concert
-	# blocks: "List the Task Stages in a Run" -> "List Policy Evaluations in the
-	# Task Stage" -> "List Policy Outcomes".
-	local stage_ids
-	stage_ids=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/task-stages" | jq -r '.data[]?.id' || true)
-	for stage in $stage_ids; do
-		eval_ids=$(SHOW_CALLS=0 tfc GET "/task-stages/$stage/policy-evaluations" | jq -r '.data[]?.id' || true)
-		for id in $eval_ids; do
-			local outcomes
-			outcomes=$(SHOW_CALLS=0 tfc GET "/policy-evaluations/$id/policy-set-outcomes")
-			while IFS=$'\t' read -r pset name status desc; do
-				if [[ "$status" == passed ]]; then
-					ok "$pset / $name: passed"
-				else
-					fail "$pset / $name: $status${desc:+ — $desc}"
-					failed=1
-				fi
-			done < <(jq -r '.data[] | .attributes as $a | $a.outcomes[]? |
-				[$a["policy-set-name"], .policy_name, .status, (.description // "")] | @tsv' <<<"$outcomes")
-		done
-	done
+	local run_id="$1" failed=0 evals id status stage outcomes
+	evals=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/tf-policy-evaluations")
+	if [[ $(jq '.data | length' <<<"$evals") == 0 ]]; then
+		warn "no Terraform policy evaluations on this run (is the policy set attached?)"
+		return 0
+	fi
+	while IFS=$'\t' read -r id status stage; do
+		info "policy evaluation ($stage stage): $status"
+		[[ "$status" == passed || "$status" == overridden ]] || failed=1
+		outcomes=$(SHOW_CALLS=0 tfc GET "/tf-policy-evaluations/$id/tf-policy-set-outcomes")
+		while IFS=$'\t' read -r pset passed mfail ofail afail errd url; do
+			if [[ "$mfail" == 0 && "$ofail" == 0 && "$errd" == 0 ]]; then
+				ok "$pset: $passed passed${afail:+, $afail advisory failure(s)}"
+			else
+				fail "$pset: $mfail mandatory failure(s), $ofail overridable, $errd errored"
+				failed=1
+			fi
+			# Full results (policy names + error messages). The URL expires after
+			# 30 minutes and is on a separate HCP Terraform host.
+			if [[ -n "$url" && "$url" != null ]]; then
+				curl -sS --max-time 20 "$url" 2>/dev/null | jq -r '
+					.[]? | select(.status != "passed") |
+					"      \(.policy_name) [\(.enforcement_level)]: \(.status)" ,
+					([.. | .error_message? // empty | strings] | unique[] | "        - \(.)")' 2>/dev/null || true
+			fi
+		done < <(jq -r '.data[] | .attributes as $a | $a["result-count"] as $c |
+			[$a["policy-set-name"], $c.passed, $c["mandatory-failed"], $c["mandatory-overridable-failed"],
+			 $c["advisory-failed"], $c.errored, ($a["policy-set-result-url"] // "")] | @tsv' <<<"$outcomes")
+	done < <(jq -r '.data[] | [.id, .attributes.status, .attributes["stage-type"]] | @tsv' <<<"$evals")
 	return "$failed"
 }
 

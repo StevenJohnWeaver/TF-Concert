@@ -14,9 +14,8 @@ fetched (they block automated readers), so check anything marked
   - Workspaces → Show Workspace by Name
   - Workspace Variables → List / Update Variables
   - Runs → Create a Run, Get Run Details, Apply a Run, Discard a Run, List Runs in a Workspace (with a `search[commit]` input)
-  - Task Stages and Results → List the Task Stages in a Run
-  - Policy Evaluations → List Policy Evaluations in the Task Stage, List Policy Outcomes
-  - Policy Checks (legacy Sentinel), Run Tasks, No-code Provisioning
+  - Run Tasks, No-code Provisioning
+  - Policy Checks / Policy Evaluations, but **only for Sentinel and OPA**. HCP Terraform's separate Terraform policy evaluations API (`/runs/{id}/tf-policy-evaluations`) has no blocks in 1.0.67, so use a generic HTTP request for it. See `concert/workflow-demo1.md`.
 - Each block is a thin wrapper: its metadata names the API endpoint (e.g. `POST /api/v2/runs`) and its `Body` input is the API's JSON:API payload. So the curl scripts in this repo map one-to-one onto blocks.
 - The **Github** integration (`Github_1.0.56.pli`, 738 blocks) has Git → Get/Create Ref, Repos → Get Branch / Get Content / Create Or Update File Contents / Get Combined Status For Ref, and Pulls → Create / Get / Merge. Its connection takes an access token only. A separate Ideas-portal entry asks for GitHub App auth.
 - There's also a **FaaS Terraform** integration (6 actions). That's the embedded engine the guide deliberately avoids.
@@ -101,3 +100,25 @@ built.
 - HashiCorp: [From insight to action… (10 Nov 2026)](https://www.hashicorp.com/en/blog/from-insight-to-action-improving-infrastructure-risk-posture-with-terraform-and-c)
 - IBM: [Introducing IBM Concert platform](https://www.ibm.com/new/announcements/from-insight-to-action-closing-the-gap-in-modern-it-operations), [Terraform FaaS blocks (docs)](https://www.ibm.com/docs/en/concert/3.0.x?topic=blocks-terraform-faas), [Auto-remediation using Concert Workflows (docs)](https://www.ibm.com/docs/en/concert?topic=dimension-auto-remediation-using-concert-workflows)
 - Coverage: [TechTarget: Infrastructure anchors new IBM agentic security stack](https://www.techtarget.com/news/infrastructure-anchors-new-ibm-agentic-security-stack/873130/), [HashiCorp demo post on X](https://x.com/HashiCorp/status/2115778678256709949)
+
+## Policy framework: Terraform policy (tfpolicy)
+
+The kit uses **Terraform policy**, HashiCorp's HCL-based policy framework,
+instead of Sentinel or OPA. Checked 1 December 2026 against the docs source
+(`hashicorp/web-unified-docs`, policy language docs v0.5.x) and the `tfpolicy`
+0.5.0 CLI:
+
+- **Status:** tfpolicy policy sets are generally available in the tfe provider since **0.83.0** (30 Oct 2026). The language docs folders are still labelled "beta", so expect changes.
+- **Requirements:** a VCS-backed policy set (`kind = "tfpolicy"`, `policies_path`), and **Terraform 1.17+** on the workspace.
+- **Language:** `resource_policy "<type>" "<name>"` with `enforcement_level` (`advisory`, `mandatory`, `mandatory_overridable`), `operations`, `filter`, `locals`, and `enforce { condition, error_message }`. `attrs` holds the planned values and `prior_attrs` the values before the run (`update`/`delete` only).
+- **Replacements are evaluated as delete + create.** That's why the AMI policy uses `operations = ["create"]`.
+- **The `policy` block is directory-wide**, so it lives once in `policies/config.policy.hcl`.
+- **Inputs:** `input` blocks are set by policy set parameters (`tfe_policy_set_parameter`), then `TFPOLICY_INPUT_<name>` environment variables, then defaults. In tests, set them with an `inputs { }` block per resource.
+- **Run API:** results come from `GET /runs/{id}/tf-policy-evaluations` and `/tf-policy-evaluations/{id}/tf-policy-set-outcomes`, plus a short-lived `policy-set-result-url` for policy names and messages. A `mandatory` failure ends the run as `errored`; a `mandatory_overridable` one pauses it in `tf_policy_override`. Passing runs go through `tf_policy_checked`.
+
+**Verify on first real run:** that the `approved_amis` parameter (a
+JSON-encoded list) is parsed into the `list(string)` input. If it isn't, put
+the list in the input's `default` in `policies/approved-amis.policy.hcl`
+instead.
+
+Sources: [Terraform policy docs](https://developer.hashicorp.com/terraform/policy), [`resource_policy` reference](https://developer.hashicorp.com/terraform/policy/reference/policy/resource-policy), [Define policies in HCP Terraform](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/define-policies/terraform-policy), [VCS setup for Terraform policy](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets/terraform-policy-vcs), [tf-policy-evaluations API](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/tf-policy-evaluations), [tfe provider CHANGELOG](https://github.com/hashicorp/terraform-provider-tfe/blob/main/CHANGELOG.md), [docs source](https://github.com/hashicorp/web-unified-docs)

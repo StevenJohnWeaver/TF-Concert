@@ -16,8 +16,8 @@ Terraform: Demo Flow & Speaker Notes*.
 ```
 terraform/          App stack the workspace manages (2 × EC2, tagged tfc_workspace/tfc_org)
 bootstrap/          One-time setup: workspace, variables, AWS dynamic creds, policy set, Concert team + token
-policies/sentinel/  Both policies in Sentinel, with test cases (`sentinel test`)
-policies/opa/       The same policies in OPA (pick one with policy_engine in bootstrap)
+policies/           Both guardrails in Terraform policy (*.policy.hcl), read by a VCS-backed tfpolicy policy set
+policy-tests/       Test cases for them (`tfpolicy test --policies=policies --tests=policy-tests`)
 scripts/            Every API call in both demos, as curl + jq. These are the "test with curl first" step,
                     a stand-in driver on stage, and the reference for the Concert workflows
   demo1.sh          scripts/demo1.sh m5.2xlarge | t3.small
@@ -44,10 +44,11 @@ Then follow [docs/setup.md](docs/setup.md).
 - **Concert never runs Terraform.** It only calls the HCP Terraform and GitHub APIs.
 - **Concert's identity is a team token** for a team with write access to this one workspace and nothing else.
 - **No static cloud keys.** The workspace uses AWS dynamic provider credentials (OIDC), and the IAM role trusts only this workspace.
+- **Policies are Terraform policy (tfpolicy),** HashiCorp's HCL-based framework: `mandatory` enforcement, a VCS-backed policy set, Terraform 1.17+ on the workspace.
 - **Auto-apply is off,** so the approval beat always happens. Concert can confirm through the API after its own approval step, or a human clicks Confirm.
 - **`instance_type` is a workspace variable** (Demo 1 edits it through the API). **`ami_id` lives in `terraform.tfvars`** (Demo 2 edits it through a PR). Don't create an `ami_id` workspace variable: it would override the file. `preflight.sh` checks for this.
-- **The AMI policy only checks instances whose AMI is changing,** so the running stack on the vulnerable image isn't blocked during Demo 1.
-- **Run polling stops on `is-confirmable`,** not only on a list of status names, so it works with agent-based policies and cost estimation.
+- **The AMI policy only checks instances a run creates** (`operations = ["create"]`). An AMI change forces replacement, which counts as a create, while Demo 1's in-place instance-type change doesn't, so the running stack on the vulnerable image isn't blocked during Demo 1.
+- **Run polling stops on `is-confirmable`,** not only on a list of status names, so it works whichever stages run (Terraform policy, cost estimation, run tasks).
 - **Demo 2 finds the post-merge run by commit SHA** (`search[commit]`), not by "newest run".
 
 ## Status of the guide's open questions

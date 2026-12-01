@@ -10,7 +10,7 @@ waiting on AWS and HCP Terraform.
 | HCP Terraform | An org on **Standard or above** (policies and teams), and a token that can manage workspaces, teams and policies |
 | GitHub | A repo for this kit, connected to HCP Terraform through the GitHub App or an OAuth VCS provider |
 | AWS | A sandbox account, plus admin credentials for the one-time bootstrap |
-| Tools | `terraform` ≥ 1.6, `curl`, `jq`, `base64`; optional `aws` CLI, `sentinel` CLI |
+| Tools | `terraform` ≥ 1.17, `curl`, `jq`, `base64`, `tfpolicy` CLI (for policy tests); optional `aws` CLI |
 | Concert | An instance with Workflows enabled, and Concert Protect with findings on EC2 instances (Demo 2) |
 
 ## 1. Pick the two AMIs
@@ -44,16 +44,20 @@ terraform init
 terraform apply
 ```
 
-**First deploy (one-time):** the approved-AMI policy checks every *new*
-instance, and the stack's first deploy creates instances on the vulnerable
-image. So for the first deploy only:
+The policy set is **VCS-backed**: HCP Terraform reads `policies/` from this
+repo, so commit the policies before running bootstrap. The approved AMI list
+reaches the policy as the `approved_amis` policy set parameter.
+
+**First deploy (one-time):** the approved-AMI policy checks every instance a
+run *creates*, and the stack's first deploy creates instances on the
+vulnerable image. So for the first deploy only:
 
 1. Put **both** AMIs in `approved_amis` and run `terraform apply` in `bootstrap/`.
 2. In HCP Terraform, start a run on `concert-demo-app` and confirm it. Two `t3.micro` instances come up.
 3. Remove the vulnerable AMI from `approved_amis` and run `terraform apply` again.
 
-From then on, a running instance on the vulnerable image is left alone (its AMI
-isn't changing), but nothing new can be built from it.
+From then on, a running instance on the vulnerable image is left alone (an
+in-place update isn't a create), but nothing new can be built from it.
 
 Then:
 
@@ -83,11 +87,16 @@ workflow steps.
 You can rehearse the scripts with **no accounts at all** against the built-in
 mock: `tests/rehearse_offline.sh`.
 
-Optional policy unit tests (needs the `sentinel` CLI):
+Policy tests. Install the `tfpolicy` CLI from
+[releases.hashicorp.com/tfpolicy](https://releases.hashicorp.com/tfpolicy/), then:
 
 ```bash
-cd policies/sentinel && sentinel test
+tfpolicy validate --policies=policies
+tfpolicy test --policies=policies --tests=policy-tests
 ```
+
+All six cases should pass. Three of them are expected failures: `m5.2xlarge`,
+an unlisted instance type, and an unapproved AMI.
 
 ## 5. Concert credentials
 
