@@ -24,8 +24,9 @@ scripts/            Every API call in both demos, as curl + jq. These are the "t
   demo2.sh          scripts/demo2.sh <patched_ami> <finding_id>
   preflight.sh      read-only readiness check before going on stage
   reset.sh          back to the starting point between rehearsals
-concert/            Step-by-step build specs for the two Concert workflows
+concert/            Build specs for the two Concert workflows, using the native HashiCorp/Github blocks
 docs/setup.md       From zero to a rehearsable demo
+docs/research.md    Answers to the guide's open questions, with sources
 docs/runbook.md     Demo-day checklist, click-by-click script with speaker notes, recovery steps
 tests/              Mock HCP Terraform + GitHub API; tests/rehearse_offline.sh runs both demos against it
 ```
@@ -47,15 +48,17 @@ Then follow [docs/setup.md](docs/setup.md).
 - **`instance_type` is a workspace variable** (Demo 1 edits it through the API). **`ami_id` lives in `terraform.tfvars`** (Demo 2 edits it through a PR). Don't create an `ami_id` workspace variable: it would override the file. `preflight.sh` checks for this.
 - **The AMI policy only checks instances whose AMI is changing,** so the running stack on the vulnerable image isn't blocked during Demo 1.
 - **Run polling stops on `is-confirmable`,** not only on a list of status names, so it works with agent-based policies and cost estimation.
-- **Demo 2 finds the post-merge run by commit SHA,** not by "newest run".
+- **Demo 2 finds the post-merge run by commit SHA** (`search[commit]`), not by "newest run".
 
 ## Status of the guide's open questions
 
-| Question | Status in this kit |
+Full findings and sources: [docs/research.md](docs/research.md).
+
+| Question | Answer |
 |---|---|
-| Native vs HTTP blocks in Concert Workflows | Specs work either way; confirm against your Concert version |
-| No-code provisioning API in Concert Workflows | Not used; would be a variant of Demo 1 |
-| Can a Protect finding trigger a workflow? | Unverified; Demo 2's inputs are the same either way |
-| HashiCorp Nov 10 remediation integration | Unverified; see the end of `concert/workflow-demo2.md` |
-| Matching the post-merge run | **Solved:** match on commit SHA via ingress attributes |
-| Run task calling Concert (stretch) | Not built |
+| Native vs HTTP blocks in Concert Workflows | **Native.** The Automation Library's HashiCorp integration has Terraform blocks for every call here; the Github integration covers the PR flow. The specs in `concert/` use them. |
+| No-code provisioning in Concert Workflows | **Delivered** (HashiCorp integration 1.0.40+, 7 no-code blocks). A possible Demo 1 variant, not built. |
+| Can a Protect finding trigger a workflow? | **Through remediation actions:** approved actions are dispatched by a scheduled master workflow, which reports back with *Update Existing Action*. `machine_image` is an action subtype. Demo 2 follows that pattern. |
+| HashiCorp Nov 10 remediation integration | **Framing, not a mechanism.** The post is high level; HCP Terraform powered by Infragraph is in preview. Keep the custom Demo 2. |
+| Matching the post-merge run | **Solved:** `search[commit]` on the runs list (also a native block input). |
+| Run task calling Concert (stretch) | Not built; Run Tasks blocks exist. |

@@ -12,6 +12,7 @@ faithful model of either API beyond the fields the scripts read.
 
 import base64
 import json
+import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,14 +143,11 @@ class H(BaseHTTPRequestHandler):
             rid = make_run(self.body()["data"]["attributes"]["message"], S["refs"][BRANCH])
             return self.send(201, {"data": run_json(S["runs"][rid])})
         if p == f"/api/v2/workspaces/{WS_ID}/runs" and m == "GET":
-            data = [run_json(S["runs"][i]) for i in S["order"]]
-            inc = []
-            if "ingress_attributes" in q:
-                for i in S["order"]:
-                    inc.append({"id": "cv-" + i, "type": "configuration-versions",
-                                "relationships": {"ingress-attributes": {"data": {"id": "ia-" + i}}}})
-                    inc.append({"id": "ia-" + i, "type": "ingress-attributes", "attributes": {"commit-sha": S["runs"][i]["sha"]}})
-            return self.send(200, {"data": data, "included": inc})
+            ids = S["order"]
+            m_ = re.search(r"search%5Bcommit%5D=([^&]+)", q)
+            if m_:
+                ids = [i for i in ids if S["runs"][i]["sha"] == m_.group(1)]
+            return self.send(200, {"data": [run_json(S["runs"][i]) for i in ids]})
         parts = p.split("/")
         if p.startswith("/api/v2/runs/") and len(parts) == 5 and m == "GET":
             r = S["runs"][parts[4]]
@@ -164,8 +162,9 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/api/v2/runs/") and p.endswith("/policy-checks"):
             return self.send(200, {"data": []})
         if p.startswith("/api/v2/runs/") and p.endswith("/task-stages"):
-            return self.send(200, {"data": [{"id": "ts-" + parts[4]}],
-                                   "included": [{"id": "poleval-" + parts[4], "type": "policy-evaluations"}]})
+            return self.send(200, {"data": [{"id": "ts-" + parts[4], "type": "task-stages"}]})
+        if p.startswith("/api/v2/task-stages/") and p.endswith("/policy-evaluations"):
+            return self.send(200, {"data": [{"id": "poleval-" + parts[4][3:], "type": "policy-evaluations"}]})
         if p.startswith("/api/v2/policy-evaluations/") and p.endswith("/policy-set-outcomes"):
             r = S["runs"][parts[4].replace("poleval-", "")]
             failed = {n for n, _ in r["failures"]}

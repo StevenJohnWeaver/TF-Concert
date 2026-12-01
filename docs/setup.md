@@ -100,6 +100,8 @@ Store two credentials in Concert:
 
 ## 6. Build the Concert workflows
 
+Install the **HashiCorp** and **Github** integrations from the IBM Automation Library first (see [`research.md`](research.md)).
+
 Follow [`concert/workflow-demo1.md`](../concert/workflow-demo1.md), then
 [`concert/workflow-demo2.md`](../concert/workflow-demo2.md). Run each workflow
 while watching the matching script's output, and compare them call by call.

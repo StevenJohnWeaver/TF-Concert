@@ -176,7 +176,7 @@ wait_run() {
 # policy checks and agent-based policy evaluations (OPA, or Sentinel with
 # agent_enabled = true, which is what ../bootstrap configures).
 tfc_policy_report() {
-	local run_id="$1" failed=0 pc eval_ids id
+	local run_id="$1" failed=0 pc eval_ids id stage
 	# Legacy Sentinel policy checks
 	pc=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/policy-checks" || echo '{"data":[]}')
 	while read -r id; do
@@ -188,21 +188,26 @@ tfc_policy_report() {
 		SHOW_CALLS=0 tfc GET "/policy-checks/$id/output" 2>/dev/null | sed 's/^/      /' || true
 	done < <(jq -r '.data[]?.id' <<<"$pc")
 
-	# Agent-based policy evaluations
-	eval_ids=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/task-stages?include=policy_evaluations" |
-		jq -r '.included[]? | select(.type=="policy-evaluations") | .id' || true)
-	for id in $eval_ids; do
-		local outcomes
-		outcomes=$(SHOW_CALLS=0 tfc GET "/policy-evaluations/$id/policy-set-outcomes")
-		while IFS=$'\t' read -r pset name status desc; do
-			if [[ "$status" == passed ]]; then
-				ok "$pset / $name: passed"
-			else
-				fail "$pset / $name: $status${desc:+ — $desc}"
-				failed=1
-			fi
-		done < <(jq -r '.data[] | .attributes as $a | $a.outcomes[]? |
-			[$a["policy-set-name"], .policy_name, .status, (.description // "")] | @tsv' <<<"$outcomes")
+	# Agent-based policy evaluations. Same three calls as the native Concert
+	# blocks: "List the Task Stages in a Run" -> "List Policy Evaluations in the
+	# Task Stage" -> "List Policy Outcomes".
+	local stage_ids
+	stage_ids=$(SHOW_CALLS=0 tfc GET "/runs/$run_id/task-stages" | jq -r '.data[]?.id' || true)
+	for stage in $stage_ids; do
+		eval_ids=$(SHOW_CALLS=0 tfc GET "/task-stages/$stage/policy-evaluations" | jq -r '.data[]?.id' || true)
+		for id in $eval_ids; do
+			local outcomes
+			outcomes=$(SHOW_CALLS=0 tfc GET "/policy-evaluations/$id/policy-set-outcomes")
+			while IFS=$'\t' read -r pset name status desc; do
+				if [[ "$status" == passed ]]; then
+					ok "$pset / $name: passed"
+				else
+					fail "$pset / $name: $status${desc:+ — $desc}"
+					failed=1
+				fi
+			done < <(jq -r '.data[] | .attributes as $a | $a.outcomes[]? |
+				[$a["policy-set-name"], .policy_name, .status, (.description // "")] | @tsv' <<<"$outcomes")
+		done
 	done
 	return "$failed"
 }

@@ -1,92 +1,89 @@
 # Concert workflow: Demo 2, "finding to governed fix"
 
-Build spec for the Concert Workflows version of `scripts/demo2.sh`. The same
-notes on block types and placeholder syntax apply as in
-[`workflow-demo1.md`](workflow-demo1.md). Reuse that workflow's HCP Terraform
-connection and polling sub-flow.
+Build spec for the Concert Workflows version of `scripts/demo2.sh`. It follows
+the same pattern as IBM's own **remediation action** templates in the
+Automation Library, so the workflow fits into Concert Protect the way IBM
+designed it. Research and sources: [`docs/research.md`](../docs/research.md).
+
+## How Concert Protect hands work to a workflow
+
+There's no "on new finding, run workflow X" push trigger in IBM's templates.
+Concert's model is **remediation actions**:
+
+1. Concert Protect turns a finding plus an advisory into an **action**, with an `action_type` (e.g. `pull_request`) and an `action_subtype` (`os`, `webserver`, `machine_image`, …).
+2. A person approves the action in Concert. Its status moves `approval_awaiting` → `approved`.
+3. A scheduled **master workflow** finds approved actions with *Search in Actions*, sets them `in_progress`, and calls the right sub-workflow for each, passing it the action as `input_json_data`.
+4. The sub-workflow does the work and the status goes back with *Update Existing Action*: `success` or `failed`, plus a `history` event. For `pull_request` actions, a monitor workflow checks the PR with GitHub *Pulls → Get*.
+
+`machine_image` is already an action subtype, so an AMI fix like Demo 2's fits this model directly.
+
+**For the demo:** build Demo 2 as a sub-workflow shaped like IBM's
+**Dockerfile Base Image Upgrade** template, which does Demo 2's GitHub steps
+on a Dockerfile. Then either:
+
+- **Full story (recommended if your instance creates actions from findings):** let IBM's `Remediation_Master` / `Monitor Remediation Action Status` templates dispatch it. On stage, you approve the action in Concert Protect and the rest follows. Expect a scheduling delay; run the master workflow by hand on stage rather than waiting for its schedule.
+- **Simpler:** run the sub-workflow directly with the action ID (or a hand-built `input_json_data`) as input. Do this first. Step 13 still updates the real action if you pass a real `action_id`.
+
+## Integrations and connections
+
+| Integration (Automation Library) | Connection fields | Used for |
+|---|---|---|
+| **HashiCorp** (Terraform) | User API token (use the team token), Host (blank) | steps 1, 11–12 |
+| **Github** (`Github_1.0.56.pli`+) | Access Token, Domain (blank = api.github.com) | steps 2–10 |
+| **IBM** (`Concert v2 / Action Insights`) | Concert API auth | steps 0 and 13 |
+| **Common** | – | Base64, JSON, arrays |
+
+The Github connection takes a token only. An open idea on the IBM Ideas portal
+asks for GitHub App auth, so use a fine-grained PAT on this repo only.
 
 ## Inputs
 
-| Name | Source | Example |
-|---|---|---|
-| `finding_id` | the Concert Protect finding | `CVE-2026-12345` |
-| `finding_url` | the Concert Protect finding | link back for the PR body |
-| `tfc_workspace` | the affected asset's `tfc_workspace` tag | `concert-demo-app` |
-| `org` | the asset's `tfc_org` tag, or a constant | |
-| `new_ami` | the remediation: the patched image | `ami-0...` |
+From the action (IBM's templates read them from
+`$input_json_data.recommendations.meta_data.*`), or as plain inputs while building:
 
-How the workflow starts is open question 3 in the guide. It can be triggered
-directly from the finding, or the workflow can poll for findings. Either way
-the inputs above are the same.
-
-## Credentials
-
-- HCP Terraform team token, with headers as in Demo 1
-- GitHub token. Headers: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`. Base URL `https://api.github.com`.
+| Name | Example |
+|---|---|
+| `action_id` | the Concert action being remediated |
+| `finding_id` / CVE | `CVE-2026-12345` |
+| `tfc_workspace`, `org` | from the asset's `tfc_workspace` / `tfc_org` tags |
+| `new_ami` | the patched image |
 
 ## Steps
 
-| # | Step | System | Request | Keep |
-|---|---|---|---|---|
-| 1 | Find workspace and repo | TFC | `GET /organizations/{{org}}/workspaces/{{tfc_workspace}}` | `ws_id = data.id`; `repo = data.attributes.vcs-repo.identifier`; `base = data.attributes.vcs-repo.branch` (empty → GitHub `GET /repos/{{repo}}` → `default_branch`); `path = <working-directory>/terraform.tfvars` |
-| 2 | Base commit | GH | `GET /repos/{{repo}}/git/ref/heads/{{base}}` | `base_sha = object.sha` |
-| 3 | Create branch | GH | `POST /repos/{{repo}}/git/refs` `{"ref":"refs/heads/concert/fix-{{finding_id}}","sha":"{{base_sha}}"}` | |
-| 4 | Read file | GH | `GET /repos/{{repo}}/contents/{{path}}?ref=concert/fix-{{finding_id}}` | `file_sha = sha`; `text = base64decode(content)` |
-| 5 | Edit | – | In `text`, replace the value on the `ami_id = "..."` line with `new_ami` (regex `^(\s*ami_id\s*=\s*)"[^"]*"`). Keep the old value as `old_ami`. | `new_text` |
-| 6 | Commit | GH | `PUT /repos/{{repo}}/contents/{{path}}` with body **C** | |
-| 7 | Open PR | GH | `POST /repos/{{repo}}/pulls` with body **D** | `pr_number = number`, `pr_url = html_url`, `head_sha = head.sha` |
-| 8 | Watch check | GH | `GET /repos/{{repo}}/commits/{{head_sha}}/status`, polled | the status whose `context` ends with `/{{org}}/{{tfc_workspace}}`; loop until `state` is `success`, `failure` or `error` |
-| 9 | Branch | – | `failure`/`error` → comment on the finding "fix blocked by policy, PR needs attention" and end. `success` → continue. | |
-| 10 | Wait for merge | GH | `GET /repos/{{repo}}/pulls/{{pr_number}}`, polled | loop until `merged == true` (end if `state == closed` and not merged); `merge_sha = merge_commit_sha` |
-| 11 | Find the run | TFC | `GET /workspaces/{{ws_id}}/runs?include=configuration_version.ingress_attributes`, polled | the run whose ingress `commit-sha == merge_sha` (see below) |
-| 12 | Poll, approve, apply | TFC | reuse Demo 1 steps 5–8 | |
-| 13 | Close the finding | Concert | mark `finding_id` remediated, with `pr_url` and the run URL | |
+| # | Step | Block | Notes |
+|---|---|---|---|
+| 0 | `SetInProgress` | IBM → Concert v2 → Action Insights → **Update Existing Action** | `{"actions":[{"action_id": $action_id, "status":"in_progress", "history": "<event JSON>"}]}`. Skip if the master workflow already did it. |
+| 1 | `FindWorkspace` | Terraform → Workspaces → **Show Workspace by Name** | `repo = data.attributes["vcs-repo"].identifier` (split into owner/repo), `base = data.attributes["vcs-repo"].branch`, `path = data.attributes["working-directory"] + "/terraform.tfvars"` |
+| 2 | `GetBaseBranch` | Github → Repos → **Get Branch** | `$GetBaseBranch.result.commit.sha` (what IBM's template uses) |
+| 3 | `CreateGitRef` | Github → Git → **Create Ref** | `ref = "refs/heads/concert/fix-" + $finding_id`, `sha` from step 2 |
+| 4 | `GetTfvars` | Github → Repos → **Get Content** | `ref` = new branch; keep `result.sha` and `result.content` |
+| 5 | decode, edit, encode | Common → String → **Base64 Decode**; a function step; **Base64 Encode** | strip newlines from `content` before decoding (IBM's template does `.replaceAll("\n","")`); regex-replace the `ami_id = "..."` line; keep `old_ami` |
+| 6 | `CommitFix` | Github → Repos → **Create Or Update File Contents** | message, encoded content, `sha` from step 4, `branch` |
+| 7 | `CreatePr` | Github → Pulls → **Create** | title and body carry the finding ID and link; keep `result.number`, `result.html_url`, `result.head.sha` |
+| 7b | `SendPrToConcert` | IBM → Concert v2 → Action Insights → **Update Existing Action** | add the PR URL to the action's `history` so it shows in Concert straight away |
+| 8 | `GetStatus` (loop) | Github → Repos → **Get Combined Status For Ref** | ref = PR head SHA; the status whose `context` ends with `/{org}/{workspace}`; until `success`, `failure` or `error` |
+| 9 | branch | If / else | `failure`/`error` → step 13 with `failed` and the reason "HCP Terraform policy check failed on PR" |
+| 10 | `GetPr` (loop) | Github → Pulls → **Get** | until `merged == true` (stop if `state == closed`); keep `merge_commit_sha` |
+| 11 | `FindRun` (loop) | Terraform → Runs → **List Runs in a Workspace** | set the **`search[commit]`** input to `merge_commit_sha`; `result.data[0].id` |
+| 12 | poll / approve / apply | as Demo 1 steps 5–8 | |
+| 13 | `CloseAction` | IBM → Concert v2 → Action Insights → **Update Existing Action** | body below |
 
-Body **C** (commit):
-
-```json
-{ "message": "Remediate {{finding_id}}: move app instances from {{old_ami}} to {{new_ami}}",
-  "content": "{{ base64encode(new_text) }}",
-  "sha": "{{file_sha}}",
-  "branch": "concert/fix-{{finding_id}}" }
-```
-
-Body **D** (PR):
+Step 13 body, in the same shape as IBM's *Monitor Remediation Action Status* template:
 
 ```json
-{ "title": "[Concert] Remediate {{finding_id}}: {{old_ami}} → {{new_ami}}",
-  "head": "concert/fix-{{finding_id}}",
-  "base": "{{base}}",
-  "body": "Opened by IBM Concert to remediate {{finding_id}} ({{finding_url}}). HCP Terraform will post a speculative plan and the policy result on this PR." }
+{ "actions": [ {
+    "action_id": "$action_id",
+    "status": "success",
+    "history": "{\"event\":\"Action status update: success\",\"user\":\"concert-workflow\",\"timestamp\":<epoch>,\"comments\":\"Remediated via PR <pr_url>, HCP Terraform run <run_url>\"}"
+} ] }
 ```
 
-### Step 11: matching the run to the merge commit
+`history` is a JSON-encoded string. Statuses seen in IBM's templates:
+`approval_awaiting`, `approved`, `scheduled`, `in_progress`, `success`,
+`failed`, `rejected`.
 
-This answers open question 5 in the guide: match on the commit SHA, not on
-"newest run". In the response:
+## What `scripts/demo2.sh` does instead
 
-- each run → `relationships.configuration-version.data.id` (a `cv-…` id)
-- in `included`, the `configuration-versions` item with that id → `relationships.ingress-attributes.data.id`
-- in `included`, the `ingress-attributes` item with that id → `attributes.commit-sha`
-
-Choose the run whose `commit-sha` equals `merge_sha`. HCP Terraform takes a few
-seconds to see the merge, so poll. `scripts/demo2.sh` has a working jq version
-of this match.
-
-### Step 13
-
-The guide doesn't yet pin down how a workflow updates a Concert Protect finding.
-It might be a native action, or the Concert API. The script stands in for it by
-posting this JSON to `CONCERT_CALLBACK_URL`:
-
-```json
-{ "finding_id": "...", "status": "remediated", "workspace": "org/ws",
-  "from_ami": "...", "to_ami": "...", "pull_request": "...", "run": "..." }
-```
-
-## If the HashiCorp/IBM native integration ships
-
-The guide's open question 4 points at a Terraform-to-Concert remediation
-integration announced by HashiCorp on Nov 10. If it is available in your
-environment, it replaces steps 2–8. Keep steps 1 and 11–13 to show the run and
-close the loop.
+The script can't call Concert, so step 13 is a stand-in: it POSTs a small JSON
+result to `CONCERT_CALLBACK_URL` (or prints it). Everything else is the same
+call, in the same order.

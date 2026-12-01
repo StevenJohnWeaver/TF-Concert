@@ -145,16 +145,13 @@ MERGE_SHA=$(jq -r '.merge_commit_sha' <<<"$P")
 ok "merged as $MERGE_SHA"
 
 step "7. Find the workspace run for the merge commit"
-# Match on commit SHA (via the run's configuration version ingress attributes)
-# rather than "newest run", so an unrelated run can't be picked up.
+# Match on the merge commit SHA with the API's search[commit] filter (the same
+# input the native Concert block "List Runs in a Workspace" exposes), rather
+# than "newest run", so an unrelated run can't be picked up.
 RUN_ID=""
 for _ in $(seq 1 60); do
-	RUN_ID=$(SHOW_CALLS=0 tfc GET "/workspaces/$WS_ID/runs?page%5Bsize%5D=20&include=configuration_version.ingress_attributes" |
-		jq -r --arg sha "$MERGE_SHA" '
-			(.included // []) as $inc
-			| ($inc | map(select(.type=="ingress-attributes")) | map({key: .id, value: .attributes["commit-sha"]}) | from_entries) as $ia
-			| ($inc | map(select(.type=="configuration-versions")) | map({key: .id, value: .relationships["ingress-attributes"].data.id}) | from_entries) as $cv
-			| [.data[] | select($ia[$cv[.relationships["configuration-version"].data.id // ""] // ""] == $sha) | .id][0] // empty')
+	RUN_ID=$(SHOW_CALLS=0 tfc GET "/workspaces/$WS_ID/runs?search%5Bcommit%5D=$MERGE_SHA" |
+		jq -r '.data[0].id // empty')
 	[[ -n "$RUN_ID" ]] && break
 	sleep "$POLL_SECONDS"
 done
