@@ -225,8 +225,11 @@ flow = {
         "created": now,
         "lastUpdated": now,
         "layout": "flow",
+        "updatedByUsername": "concert-demo-kit",
         "numberOfBlocks": count_blocks(blocks),
-        "version": 1,
+        # Flow format version, not a revision counter: Concert Workflows
+        # (3.1.0) rejects the import as "unprocessable" with anything else.
+        "version": 5,
         "tags": [
             {"name": "Consumer", "value": "Concert"},
             {"name": "Category", "value": "HCP Terraform demo"},

@@ -633,11 +633,12 @@
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1796237555413,
-    "lastUpdated": 1796237555413,
+    "created": 1796238118919,
+    "lastUpdated": 1796238118919,
     "layout": "flow",
+    "updatedByUsername": "concert-demo-kit",
     "numberOfBlocks": 47,
-    "version": 1,
+    "version": 5,
     "tags": [
       {
         "name": "Consumer",
