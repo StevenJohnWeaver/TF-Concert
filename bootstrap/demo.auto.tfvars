@@ -7,10 +7,8 @@ github_repo   = "StevenJohnWeaver/TF-Concert"
 github_branch = "main"
 
 # GitHub connection for the app workspace and policy set the bootstrap creates.
-# With the HCP Terraform GitHub App (the usual case), leave both unset: the
-# bootstrap finds the installation on the repo owner's account. Set one only
-# if that lookup fails (e.g. TFE_TOKEN is a team token) or you use an OAuth
-# VCS provider instead:
+# Leave both unset: the bootstrap reuses the connection of its own workspace
+# (concert-demo-bootstrap). Set one only to use a different connection:
 # github_app_installation_id = "ghain-..."
 # vcs_oauth_token_id         = "ot-..."
 

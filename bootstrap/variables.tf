@@ -46,13 +46,13 @@ variable "github_branch" {
 variable "vcs_oauth_token_id" {
   type        = string
   default     = null
-  description = "OAuth token ID of an OAuth-based GitHub VCS provider (ot-...). Leave unset if you use the HCP Terraform GitHub App."
+  description = "OAuth token ID of an OAuth-based GitHub VCS provider (ot-...). Leave unset to reuse the bootstrap workspace's connection."
 }
 
 variable "github_app_installation_id" {
   type        = string
   default     = null
-  description = "HCP Terraform GitHub App installation ID (ghain-...). Leave unset to look it up from the repo owner's name."
+  description = "HCP Terraform GitHub App installation ID (ghain-...). Leave unset to reuse the bootstrap workspace's connection."
 }
 
 variable "aws_region" {

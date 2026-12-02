@@ -39,19 +39,30 @@ locals {
 # --------------------------------------------------------------------------
 # GitHub connection for the VCS-backed app workspace and policy set
 # --------------------------------------------------------------------------
-# Neither ID set (the default): find the HCP Terraform GitHub App installation
-# on the repo's owner account (e.g. "StevenJohnWeaver"). The lookup goes
-# through the GitHub authorization of the user who owns TFE_TOKEN, so use a
-# user token; with a team token, set github_app_installation_id instead.
+# Neither ID set (the default): reuse the GitHub connection of the bootstrap
+# workspace itself (GitHub App or OAuth), so it matches whatever you picked
+# when you created that workspace. Works with user, team and org tokens.
 
-data "tfe_github_app_installation" "repo_owner" {
-  count = var.vcs_oauth_token_id == null && var.github_app_installation_id == null ? 1 : 0
-  name  = split("/", var.github_repo)[0]
+data "tfe_workspace" "bootstrap" {
+  count        = var.vcs_oauth_token_id == null && var.github_app_installation_id == null ? 1 : 0
+  name         = var.bootstrap_workspace_name
+  organization = local.tfc_org
 }
 
 locals {
-  vcs_oauth_token_id         = var.vcs_oauth_token_id
-  github_app_installation_id = var.vcs_oauth_token_id != null ? null : coalesce(var.github_app_installation_id, try(data.tfe_github_app_installation.repo_owner[0].id, null))
+  explicit_vcs    = var.vcs_oauth_token_id != null || var.github_app_installation_id != null
+  inherited_ghain = try(data.tfe_workspace.bootstrap[0].vcs_repo[0].github_app_installation_id, "")
+  inherited_oauth = try(data.tfe_workspace.bootstrap[0].vcs_repo[0].oauth_token_id, "")
+
+  github_app_installation_id = local.explicit_vcs ? var.github_app_installation_id : (local.inherited_ghain != "" ? local.inherited_ghain : null)
+  vcs_oauth_token_id         = local.explicit_vcs ? var.vcs_oauth_token_id : (local.inherited_ghain == "" && local.inherited_oauth != "" ? local.inherited_oauth : null)
+}
+
+check "vcs_connection" {
+  assert {
+    condition     = local.github_app_installation_id != null || local.vcs_oauth_token_id != null
+    error_message = "No GitHub connection found: the bootstrap workspace isn't VCS-connected. Set github_app_installation_id or vcs_oauth_token_id in demo.auto.tfvars."
+  }
 }
 
 # Authenticates with the TFE_TOKEN environment variable (a sensitive variable
