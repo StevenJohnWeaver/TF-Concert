@@ -46,7 +46,7 @@ fields that contain a dash need bracket notation, e.g.
 | 4 | `CreateRun` | Terraform → Runs → **Create a Run** | Body **B** | `$CreateRun.result.data.id` |
 | 5 | `GetRun` (in a loop) | Terraform → Runs → **Get Run Details** | `run_id`; wait 5–10 s between calls | `status`, `actions["is-confirmable"]` |
 | 6 | branch | If / else | see below | |
-| 6a | `TfPolicyEvals` | generic HTTP request (see note) | `GET /api/v2/runs/{run_id}/tf-policy-evaluations` | `data[].id`, `attributes.status` (`passed` / `failed`) |
+| 6a | `TfPolicyEvals` | generic HTTP request (see note) | `GET /api/v2/runs/{run_id}/tf-policy-evaluations` | `data[].id`, `attributes.status`, `attributes["stage-type"]`. There is one evaluation per stage; the **Apply**-stage one stays `pending` until the apply runs, so judge only the **Plan**-stage one here. |
 | 6b | `TfPolicyOutcomes` | generic HTTP request | `GET /api/v2/tf-policy-evaluations/{id}/tf-policy-set-outcomes` | `attributes["result-count"]["mandatory-failed"]`, `attributes["policy-set-result-url"]` |
 | 6c | `TfPolicyResults` | generic HTTP request, no auth header | `GET` the `policy-set-result-url` (expires after 30 minutes) | JSON array: `policy_name`, `status`, and `error_message` inside `diagnostics` |
 | 7a | approval | Concert approval / user task (optional) | | |

@@ -183,10 +183,16 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/api/v2/runs/") and p.endswith("/tf-policy-evaluations"):
             r = S["runs"][parts[4]]
             st = "failed" if r["failures"] else "passed"
-            return self.send(200, {"data": [{"id": "tfpeval-" + r["id"], "type": "tf-policy-evaluations",
-                                             "attributes": {"status": st, "stage-type": "Plan"}}]})
+            # Like HCP Terraform: a Plan-stage evaluation, plus an Apply-stage one
+            # that stays pending until the apply runs.
+            apply_st = "passed" if r["status"] in ("applying", "applied") else "pending"
+            return self.send(200, {"data": [
+                {"id": "tfpeval-" + r["id"], "type": "tf-policy-evaluations",
+                 "attributes": {"status": st, "stage-type": "Plan"}},
+                {"id": "tfpevalapply-" + r["id"], "type": "tf-policy-evaluations",
+                 "attributes": {"status": apply_st, "stage-type": "Apply"}}]})
         if p.startswith("/api/v2/tf-policy-evaluations/") and p.endswith("/tf-policy-set-outcomes"):
-            r = S["runs"][parts[4].replace("tfpeval-", "")]
+            r = S["runs"][parts[4].replace("tfpevalapply-", "").replace("tfpeval-", "")]
             n = len(r["failures"])
             host = self.headers.get("Host")
             return self.send(200, {"data": [{"id": "tfpsout-" + r["id"], "type": "tf-policy-set-outcomes", "attributes": {

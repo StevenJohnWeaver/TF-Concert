@@ -192,12 +192,23 @@ tfc_policy_report() {
 		return 0
 	fi
 	while IFS=$'\t' read -r id status stage; do
-		info "policy evaluation ($stage stage): $status"
-		[[ "$status" == passed || "$status" == overridden ]] || failed=1
+		# Evaluations exist for every stage up front. Later stages (Apply) stay
+		# pending until the run gets there, so only judge finished ones.
+		case "$status" in
+		passed | overridden) info "policy evaluation ($stage stage): $status" ;;
+		failed | errored | awaiting_override)
+			info "policy evaluation ($stage stage): $status"
+			failed=1
+			;;
+		*)
+			info "policy evaluation ($stage stage): $status (runs later)"
+			continue
+			;;
+		esac
 		outcomes=$(SHOW_CALLS=0 tfc GET "/tf-policy-evaluations/$id/tf-policy-set-outcomes")
 		while IFS=$'\t' read -r pset passed mfail ofail afail errd url; do
 			if [[ "$mfail" == 0 && "$ofail" == 0 && "$errd" == 0 ]]; then
-				ok "$pset: $passed passed${afail:+, $afail advisory failure(s)}"
+				ok "$pset: $passed passed$([[ "$afail" != 0 ]] && echo ", $afail advisory failure(s)")"
 			else
 				fail "$pset: $mfail mandatory failure(s), $ofail overridable, $errd errored"
 				failed=1
@@ -211,8 +222,8 @@ tfc_policy_report() {
 					([.. | .error_message? // empty | strings] | unique[] | "        - \(.)")' 2>/dev/null || true
 			fi
 		done < <(jq -r '.data[] | .attributes as $a | $a["result-count"] as $c |
-			[$a["policy-set-name"], $c.passed, $c["mandatory-failed"], $c["mandatory-overridable-failed"],
-			 $c["advisory-failed"], $c.errored, ($a["policy-set-result-url"] // "")] | @tsv' <<<"$outcomes")
+			[$a["policy-set-name"], ($c.passed // 0), ($c["mandatory-failed"] // 0), ($c["mandatory-overridable-failed"] // 0),
+			 ($c["advisory-failed"] // 0), ($c.errored // 0), ($a["policy-set-result-url"] // "")] | @tsv' <<<"$outcomes")
 	done < <(jq -r '.data[] | [.id, .attributes.status, .attributes["stage-type"]] | @tsv' <<<"$evals")
 	return "$failed"
 }
