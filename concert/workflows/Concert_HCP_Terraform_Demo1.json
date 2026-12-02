@@ -1,5 +1,5 @@
 {
-  "name": "Concert_HCP_Terraform_Demo1_Governed_Run",
+  "name": "Concert_HCP_Terraform_Demo1",
   "platform": "node",
   "blocks": [
     {
@@ -358,7 +358,7 @@
       "isOutput": false,
       "level": "INTERMEDIATE",
       "type": {
-        "type": "any"
+        "type": "string"
       },
       "value": "\"\"",
       "meta": {
@@ -633,8 +633,21 @@
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1796237463591,
-    "lastUpdated": 1796237463591,
+    "created": 1796237555413,
+    "lastUpdated": 1796237555413,
+    "layout": "flow",
+    "numberOfBlocks": 47,
+    "version": 1,
+    "tags": [
+      {
+        "name": "Consumer",
+        "value": "Concert"
+      },
+      {
+        "name": "Category",
+        "value": "HCP Terraform demo"
+      }
+    ],
     "description": "Demo 1: Concert requests an infrastructure change (a workspace variable + a run); HCP Terraform plans it, evaluates Terraform policy, and applies only if allowed. Outputs: outcome (blocked_by_policy | applied | no_changes | ...), message, run_url."
   },
   "finally": null

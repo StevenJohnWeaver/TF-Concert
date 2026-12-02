@@ -172,7 +172,7 @@ blocks = [
 AUTH_META = {"authType": "HashiCorp/Terraform", "subType": "authentication"}
 variables = [
     # inputs
-    var("tfc_auth", "any", '""', inp=True, required=True, meta=AUTH_META),
+    var("tfc_auth", "string", '""', inp=True, required=True, meta=AUTH_META),
     var("org", "string", json.dumps("steve-weaver-demo-org"), inp=True, required=True),
     var("workspace", "string", json.dumps("concert-demo-app"), inp=True, required=True),
     var("variable_key", "string", json.dumps("instance_type"), inp=True, required=True),
@@ -201,9 +201,22 @@ variables = [
     var("planned_polls", "number", "0"),
 ]
 
+def count_blocks(bs):
+    n = 0
+    for b in bs:
+        n += 1
+        for k in ("then", "else", "blocks", "try", "catch"):
+            if isinstance(b.get(k), list):
+                n += count_blocks(b[k])
+    return n
+
+
+out = sys.argv[1]
+import os
 now = int(time.time() * 1000)
 flow = {
-    "name": "Concert_HCP_Terraform_Demo1_Governed_Run",
+    # Must match the file name: Concert imports by file and rejects a mismatch.
+    "name": os.path.splitext(os.path.basename(out))[0],
     "platform": "node",
     "blocks": blocks,
     "variables": variables,
@@ -211,13 +224,19 @@ flow = {
         "workerGroup": "default",
         "created": now,
         "lastUpdated": now,
+        "layout": "flow",
+        "numberOfBlocks": count_blocks(blocks),
+        "version": 1,
+        "tags": [
+            {"name": "Consumer", "value": "Concert"},
+            {"name": "Category", "value": "HCP Terraform demo"},
+        ],
         "description": "Demo 1: Concert requests an infrastructure change (a workspace variable + a run); "
                        "HCP Terraform plans it, evaluates Terraform policy, and applies only if allowed. "
                        "Outputs: outcome (blocked_by_policy | applied | no_changes | ...), message, run_url.",
     },
     "finally": None,
 }
-out = sys.argv[1]
 with open(out, "w") as f:
     json.dump(flow, f, indent=2)
     f.write("\n")
