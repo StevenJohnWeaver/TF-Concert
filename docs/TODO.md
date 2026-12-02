@@ -1,0 +1,44 @@
+# To do
+
+## Demo build
+- [ ] Run the patched Inspector ingestion (`Fetch_Scan_files_from_AWS_Inspector_csvfix`) and confirm the findings appear under Protect → Host CVE findings (baseline before: 15 / 28 / 5 / 0 from the sample host only)
+- [ ] Rehearse Demo 2 with `scripts/demo2.sh` (PR, HCP Terraform check on the PR, merge, replace)
+- [ ] Generate and import the Demo 2 Concert workflow
+- [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
+
+## Bug report for the IBM Concert team: Inspector CSV ingestion
+Write it up once the patched workflow is confirmed working in Concert, so it
+includes a confirmed before/after. Evidence gathered so far:
+
+- **Where:** Automation Library workflow *Fetch Scan files from AWS Inspector*
+  (IBM/Concert `v3.1.0`, `concert-workflows/Vulnerability/Scans/Fetch_Scan_files_from_AWS_Inspector.zip`,
+  file `Fetch_Scan_files_from_AWS_Inspector_v2.2.json`), block `Function_1`,
+  helpers `csv_to_rows` and `rows_to_csv`. Concert Workflows 3.1.0.
+- **Bug:** `csv_to_rows` splits each line with `split(",")` and `rows_to_csv`
+  joins with `","`, with no handling of quoted fields. Inspector's CSV quotes
+  fields that contain commas, e.g. **Resource Tags** (`"Name:…, demo:…, tfc_workspace:…"`),
+  **Title**, **Description** and multi-package lists. Each embedded comma shifts
+  all later columns.
+- **Effect:** for EC2 instances with more than one tag (i.e. almost always),
+  `Affected Packages`, `Package Installed Version`, `Vulnerability Id`,
+  `Resource Type` and `Status` hold the wrong values. `clean_aws_inspector`'s
+  filters (`Resource Type == AWS_EC2_INSTANCE`, `Status == ACTIVE`) then see
+  empty values and let everything through. The upload is accepted, Protect's
+  event log says *Processing completed successfully*, but **no host findings
+  are created**. The failure is silent.
+- **Observed:** report with 2 instances. Uploaded CSV had 40 rows with
+  `Vulnerability Id = 0`, `Affected Packages = " demo:concert-hcp-terraform"`,
+  `Resource Type = ""`. Host CVE findings unchanged.
+- **Also:** with `REPORT_FORMAT = JSON` (the default), the raw report (22 MB)
+  is uploaded unchanged, the event shows *Processing completed successfully*,
+  and no host findings are created either.
+- **Fix:** RFC 4180-compliant `csv_to_rows` (quoted fields with commas, `""`
+  escapes and newlines) and a `rows_to_csv` that quotes fields when needed.
+  See `concert/workflows/patch_inspector_template.py`. On the same report the
+  fixed code yields 22 findings for both instances, 16 unique CVEs, with
+  correct package, installed and fixed versions.
+- **Suggestions:**
+  1. Fix the CSV helpers.
+  2. Have the ingestion fail or warn when rows lack a CVE or package, rather than reporting success.
+  3. Either support the JSON report or default `REPORT_FORMAT` to CSV.
+  4. Optionally, filter the report by tag; `filterCriteria: {}` exports every finding in the account.
