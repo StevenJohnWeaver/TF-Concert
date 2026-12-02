@@ -6,11 +6,13 @@
 github_repo   = "StevenJohnWeaver/TF-Concert"
 github_branch = "main"
 
-# The GitHub connection HCP Terraform uses for VCS. Set exactly ONE of these
-# (Organization settings > Version Control > Providers for ot-..., or the
-# GitHub App installation shown when you connect a workspace for ghain-...).
-vcs_oauth_token_id = "ot-REPLACE_ME"
-# github_app_installation_id = "ghain-REPLACE_ME"
+# GitHub connection for the app workspace and policy set the bootstrap creates.
+# With the HCP Terraform GitHub App (the usual case), leave both unset: the
+# bootstrap finds the installation on the repo owner's account. Set one only
+# if that lookup fails (e.g. TFE_TOKEN is a team token) or you use an OAuth
+# VCS provider instead:
+# github_app_installation_id = "ghain-..."
+# vcs_oauth_token_id         = "ot-..."
 
 aws_region = "us-east-1" # the AMIs below only exist in us-east-1
 

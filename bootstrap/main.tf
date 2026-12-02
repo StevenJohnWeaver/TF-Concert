@@ -36,6 +36,24 @@ locals {
   tfc_org = coalesce(var.tfc_org, try(split("/", var.TFC_WORKSPACE_SLUG)[0], null))
 }
 
+# --------------------------------------------------------------------------
+# GitHub connection for the VCS-backed app workspace and policy set
+# --------------------------------------------------------------------------
+# Neither ID set (the default): find the HCP Terraform GitHub App installation
+# on the repo's owner account (e.g. "StevenJohnWeaver"). The lookup goes
+# through the GitHub authorization of the user who owns TFE_TOKEN, so use a
+# user token; with a team token, set github_app_installation_id instead.
+
+data "tfe_github_app_installation" "repo_owner" {
+  count = var.vcs_oauth_token_id == null && var.github_app_installation_id == null ? 1 : 0
+  name  = split("/", var.github_repo)[0]
+}
+
+locals {
+  vcs_oauth_token_id         = var.vcs_oauth_token_id
+  github_app_installation_id = var.vcs_oauth_token_id != null ? null : coalesce(var.github_app_installation_id, try(data.tfe_github_app_installation.repo_owner[0].id, null))
+}
+
 # Authenticates with the TFE_TOKEN environment variable (a sensitive variable
 # on the bootstrap workspace). HCP Terraform has no dynamic credentials for
 # the tfe provider.
@@ -73,8 +91,8 @@ resource "tfe_workspace" "app" {
   vcs_repo {
     identifier                 = var.github_repo
     branch                     = var.github_branch
-    oauth_token_id             = var.vcs_oauth_token_id
-    github_app_installation_id = var.github_app_installation_id
+    oauth_token_id             = local.vcs_oauth_token_id
+    github_app_installation_id = local.github_app_installation_id
   }
 
 }
@@ -191,8 +209,8 @@ resource "tfe_policy_set" "demo" {
   vcs_repo {
     identifier                 = var.github_repo
     branch                     = var.github_branch
-    oauth_token_id             = var.vcs_oauth_token_id
-    github_app_installation_id = var.github_app_installation_id
+    oauth_token_id             = local.vcs_oauth_token_id
+    github_app_installation_id = local.github_app_installation_id
   }
 }
 

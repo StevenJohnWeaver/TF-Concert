@@ -44,15 +44,22 @@ Everything runs in HCP Terraform. The bootstrap is a workspace of its own,
 connected to this repo, and its settings are in the committed file
 `bootstrap/demo.auto.tfvars`. You never run `terraform` locally.
 
-### 3.1 Fill in the settings and commit
+### 3.1 Check the settings
 
-Edit `bootstrap/demo.auto.tfvars`. `github_repo`, `aws_region` and both AMIs
-are already set. Fill in **one** VCS connection ID:
+`bootstrap/demo.auto.tfvars` is already filled in: repo, region and both AMIs.
+Leave both AMIs in `approved_amis` for now.
 
-- `vcs_oauth_token_id` (`ot-…`): Organization settings → Version Control → Providers, or
-- `github_app_installation_id` (`ghain-…`): if your org connects GitHub through the HCP Terraform GitHub App.
+The bootstrap creates two more VCS-connected things (the `concert-demo-app`
+workspace and the policy set), so it needs a GitHub connection. With the HCP
+Terraform **GitHub App** you don't need to set anything: it looks up the
+installation on the repo owner's account. That lookup uses the GitHub
+authorization of the user who owns `TFE_TOKEN`, so use a **user** token there
+(step 3.3). If the lookup fails, set `github_app_installation_id` in the file.
+To find the ID:
 
-Leave both AMIs in `approved_amis` for now. Commit to `main`.
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" https://app.terraform.io/api/v2/github-app/installations | jq -r '.data[] | "\(.id)  \(.attributes.name)"'
+```
 
 ### 3.2 Create the bootstrap workspace
 
@@ -73,7 +80,7 @@ On `concert-demo-bootstrap` → **Variables**, add these as **Environment variab
 
 | Key | Value | Sensitive |
 |---|---|---|
-| `TFE_TOKEN` | a token that can manage workspaces, teams and policy sets: a user API token of an **organization owner**, or the owners team token | yes |
+| `TFE_TOKEN` | a **user API token of an organization owner** (manages workspaces, teams and policy sets, and finds the GitHub App installation) | yes |
 | `AWS_ACCESS_KEY_ID` | sandbox admin key, **for the first run only** | yes |
 | `AWS_SECRET_ACCESS_KEY` | its secret | yes |
 | `AWS_SESSION_TOKEN` | only if the keys are temporary (SSO / assumed role) | yes |
