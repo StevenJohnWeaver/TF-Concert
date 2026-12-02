@@ -64,12 +64,17 @@ value inspector_workflow_inputs | jq . 2>/dev/null | sed 's/^/      /' || true
 if [[ "${WRITE_ENV:-}" == 1 && -n "$TEAM_TOKEN" ]]; then
 	ENV_FILE="$REPO_ROOT/.env"
 	[[ -f "$ENV_FILE" ]] || cp "$REPO_ROOT/.env.example" "$ENV_FILE"
-	if grep -q '^TFC_TOKEN=' "$ENV_FILE"; then
-		tmp=$(mktemp) && awk -v t="$TEAM_TOKEN" '/^TFC_TOKEN=/{print "TFC_TOKEN=" t; next} {print}' "$ENV_FILE" >"$tmp" && mv "$tmp" "$ENV_FILE"
-	else
-		echo "TFC_TOKEN=$TEAM_TOKEN" >>"$ENV_FILE"
-	fi
-	ok "wrote TFC_TOKEN to .env"
+	set_env() { # KEY VALUE
+		if grep -q "^$1=" "$ENV_FILE"; then
+			local tmp
+			tmp=$(mktemp) && awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 {print k "=" v; next} {print}' "$ENV_FILE" >"$tmp" && mv "$tmp" "$ENV_FILE"
+		else
+			echo "$1=$2" >>"$ENV_FILE"
+		fi
+	}
+	set_env TFC_TOKEN "$TEAM_TOKEN"
+	set_env TFC_ORG "$TFC_ORG"
+	ok "wrote TFC_TOKEN and TFC_ORG to .env"
 fi
 
 warn "These are secrets. Don't paste them into chat, tickets or slides."

@@ -18,11 +18,16 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Load .env, but let variables already set in the environment win, so
+# `TFC_ORG=x scripts/...` overrides what .env says.
 if [[ -f "$REPO_ROOT/.env" ]]; then
+	_preset_env=$(export -p)
 	set -a
 	# shellcheck disable=SC1091
 	source "$REPO_ROOT/.env"
 	set +a
+	eval "$_preset_env"
+	unset _preset_env
 fi
 
 TFC_ADDR="${TFC_ADDR:-https://app.terraform.io}"
@@ -77,8 +82,8 @@ tfc() {
 		${body:+--data "$body"} \
 		"$TFC_ADDR/api/v2$path")
 	if [[ "$code" -ge 400 ]]; then
-		fail "HCP Terraform $method $path -> HTTP $code"
-		jq -r '.errors[]? | "      \(.title // "") \(.detail // "")"' "$out" 2>/dev/null || cat "$out"
+		fail "HCP Terraform $method $path -> HTTP $code" >&2
+		{ jq -r '.errors[]? | "      \(.title // "") \(.detail // "")"' "$out" 2>/dev/null || cat "$out"; } >&2
 		rm -f "$out"
 		return 1
 	fi
@@ -98,8 +103,8 @@ gh_api() {
 		${body:+--data "$body"} \
 		"$GITHUB_API$path")
 	if [[ "$code" -ge 400 ]]; then
-		fail "GitHub $method $path -> HTTP $code"
-		jq -r '.message // .' "$out" 2>/dev/null || cat "$out"
+		fail "GitHub $method $path -> HTTP $code" >&2
+		{ jq -r '.message // .' "$out" 2>/dev/null || cat "$out"; } >&2
 		rm -f "$out"
 		return 1
 	fi
