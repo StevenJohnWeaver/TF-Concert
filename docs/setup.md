@@ -208,7 +208,11 @@ auth input, so it uses Concert Workflows' own connection to Concert. If that
 step fails with an auth error, set its `authKey` to your IBM Concert API Key
 authentication.
 
-**6. Check Concert Protect.** The instances' CVEs should appear, with the
+**6. Check Concert Protect** (**Vulnerability → Host CVE findings**, not the
+Application tab, because the template uploads a VM scan). Protect's **Event log**
+shows the upload as *VM scan (Ingestion)* within a minute, but the findings
+appear only after the next findings sync jobs, which can take up to a couple
+of hours. The instances' CVEs should appear, with the
 instances tagged `tfc_workspace = concert-demo-app`. Note the CVE you want to
 lead with on stage.
 

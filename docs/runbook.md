@@ -86,6 +86,12 @@ vulnerable image back, and the policy, correctly, won't allow that. So:
 4. Remove the vulnerable AMI from `approved_amis` again, commit, and confirm the `concert-demo-bootstrap` run.
 5. Wait for Inspector to scan the new instances (Inspector → Resources coverage), then rerun *Fetch Scan files from AWS Inspector* so Protect shows the finding again.
 
+**Timing:** after the ingestion run, Protect's event log shows the *VM scan
+(Ingestion)* as *Processing completed* within a minute, but the findings only
+appear under **Protect → Vulnerability → Host CVE findings** after the next
+*Fact findings / Vulnerability impact table sync* jobs. In this instance they
+ran every two hours. Re-ingest at least **2–3 hours before** a demo.
+
 Or keep a third AMI around and treat each rehearsal as "patched → newer patched".
 
 ## If everything is down
