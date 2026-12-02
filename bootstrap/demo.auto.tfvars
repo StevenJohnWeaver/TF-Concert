@@ -18,12 +18,12 @@ aws_region = "us-east-1" # the AMIs below only exist in us-east-1
 # reuse it instead of creating a second one.
 create_oidc_provider = false
 
-# FIRST DEPLOY: both images, so the stack can be built on the vulnerable one.
-# AFTER THE FIRST DEPLOY: remove the vulnerable AMI (the second line) and
-# commit. From then on, only the patched image is approved for new instances.
+# Only the patched image is approved for new instances. The stack still runs
+# on the vulnerable image (ami-0152204c1a187337c, 2023.12.20260608.0) until
+# Demo 2 replaces it. To rebuild on the vulnerable image (full reset, see
+# docs/runbook.md), add it back here temporarily.
 approved_amis = [
-  "ami-02771ddfb8e749b97", # patched:    al2023-ami-2023.12.20261127.0-kernel-6.1
-  "ami-0152204c1a187337c", # vulnerable: al2023-ami-2023.12.20260608.0-kernel-6.1  <- remove after first deploy
+  "ami-02771ddfb8e749b97", # patched: al2023-ami-2023.12.20261127.0-kernel-6.1
 ]
 
 # Amazon Inspector for Demo 2's finding (inspector.tf). Set
