@@ -1,0 +1,641 @@
+{
+  "name": "Concert_HCP_Terraform_Demo1_Governed_Run",
+  "platform": "node",
+  "blocks": [
+    {
+      "action": "comment",
+      "value": "Demo 1: Concert requests an infrastructure change; HCP Terraform decides, under policy, whether it happens. Mirrors scripts/demo1.sh in the TF-Concert repo."
+    },
+    {
+      "action": "comment",
+      "value": "1. Find the workspace"
+    },
+    {
+      "action": "system/HashiCorp/Terraform/Workspaces/Show Workspace by Name",
+      "name": "FindWorkspace",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$tfc_auth"
+        },
+        {
+          "name": "organization_name",
+          "value": "$org"
+        },
+        {
+          "name": "name",
+          "value": "$workspace"
+        }
+      ]
+    },
+    {
+      "action": "assign",
+      "name": "SetWorkspaceId",
+      "variable": "$workspace_id",
+      "value": "$FindWorkspace.result.data.id"
+    },
+    {
+      "action": "comment",
+      "value": "2. Find the workspace variable and update it"
+    },
+    {
+      "action": "system/HashiCorp/Terraform/Workspace Variables/List Variables",
+      "name": "ListVars",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$tfc_auth"
+        },
+        {
+          "name": "workspace_id",
+          "value": "$workspace_id"
+        }
+      ]
+    },
+    {
+      "name": "FindVariable",
+      "function": "const match = ($ListVars.result.data || []).find(v => v.attributes && v.attributes.key === $variable_key);\nif (!match) { throw new Error('Workspace variable ' + $variable_key + ' not found on ' + $workspace); }\n$variable_id = match.id;\n$previous_value = match.attributes.value;"
+    },
+    {
+      "action": "system/HashiCorp/Terraform/Workspace Variables/Update Variables",
+      "name": "UpdateVar",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$tfc_auth"
+        },
+        {
+          "name": "workspace_id",
+          "value": "$workspace_id"
+        },
+        {
+          "name": "variable_id",
+          "value": "$variable_id"
+        },
+        {
+          "name": "body",
+          "value": "{\n    \"data\": {\n        \"id\": $variable_id,\n        \"type\": \"vars\",\n        \"attributes\": { \"value\": $variable_value }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "action": "comment",
+      "value": "3. Queue a run whose message names Concert as the source"
+    },
+    {
+      "action": "system/HashiCorp/Terraform/Runs/Create a Run",
+      "name": "CreateRun",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$tfc_auth"
+        },
+        {
+          "name": "body",
+          "value": "{\n    \"data\": {\n        \"type\": \"runs\",\n        \"attributes\": { \"message\": \"Requested by IBM Concert: set \" + $variable_key + \" = \" + $variable_value },\n        \"relationships\": { \"workspace\": { \"data\": { \"type\": \"workspaces\", \"id\": $workspace_id } } }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "name": "SetRunDetails",
+      "function": "$run_id = $CreateRun.result.data.id;\n$run_url = $tfc_host + '/app/' + $org + '/workspaces/' + $workspace + '/runs/' + $run_id;"
+    },
+    {
+      "action": "comment",
+      "value": "4. Wait until the plan and Terraform policy checks are done. 'Confirmable' can appear at status 'planned' before the policy stage starts, so a run sitting in 'planned' is only accepted after a few polls."
+    },
+    {
+      "action": "while",
+      "name": "WaitForPlanAndPolicy",
+      "condition": "!$plan_done",
+      "blocks": [
+        {
+          "action": "system/Common/Sleep",
+          "name": "PollDelay",
+          "inputs": [
+            {
+              "name": "seconds",
+              "value": "$poll_seconds"
+            }
+          ]
+        },
+        {
+          "action": "system/HashiCorp/Terraform/Runs/Get Run Details",
+          "name": "GetRun",
+          "inputs": [
+            {
+              "name": "authKey",
+              "value": "$tfc_auth"
+            },
+            {
+              "name": "run_id",
+              "value": "$run_id"
+            }
+          ]
+        },
+        {
+          "name": "EvaluateRun",
+          "function": "const a = $GetRun.result.data.attributes;\n$run_status = a.status;\nconst confirmable = !!(a.actions && a.actions['is-confirmable']);\nconst finished = ['applied','errored','discarded','canceled','force_canceled','planned_and_finished','planned_and_saved','policy_soft_failed'];\nconst needsDecision = ['tf_policy_override','policy_override','post_plan_awaiting_decision','pre_apply_awaiting_decision'];\n$polls = $polls + 1;\nif (confirmable && $run_status === 'planned') { $planned_polls = $planned_polls + 1; } else { $planned_polls = 0; }\nif (finished.includes($run_status) || needsDecision.includes($run_status)) { $plan_done = true; }\nelse if (confirmable && ($run_status !== 'planned' || $planned_polls >= 3)) { $plan_done = true; }\nelse if ($polls >= $max_polls) { $plan_done = true; $timed_out = true; }"
+        }
+      ]
+    },
+    {
+      "action": "comment",
+      "value": "5. Decide what happened"
+    },
+    {
+      "action": "if",
+      "name": "IfTimedOut",
+      "condition": "$timed_out",
+      "then": [
+        {
+          "name": "ReportTimeout",
+          "function": "$outcome = 'timeout';\n$message = 'Run did not finish planning in time (status ' + $run_status + '). See ' + $run_url;"
+        }
+      ],
+      "else": [
+        {
+          "action": "if",
+          "name": "IfBlocked",
+          "condition": "$run_status === 'errored'",
+          "then": [
+            {
+              "name": "ReportBlocked",
+              "function": "$outcome = 'blocked_by_policy';\n$message = 'BLOCKED BY POLICY: HCP Terraform refused ' + $variable_key + ' = ' + $variable_value + '. Nothing was changed in the cloud. See ' + $run_url;"
+            }
+          ],
+          "else": [
+            {
+              "action": "if",
+              "name": "IfNoChanges",
+              "condition": "$run_status === 'planned_and_finished'",
+              "then": [
+                {
+                  "name": "ReportNoChanges",
+                  "function": "$outcome = 'no_changes';\n$message = $variable_key + ' was already ' + $variable_value + '; nothing to apply.';"
+                }
+              ],
+              "else": [
+                {
+                  "action": "if",
+                  "name": "IfNeedsOverride",
+                  "condition": "['tf_policy_override','policy_override'].includes($run_status)",
+                  "then": [
+                    {
+                      "name": "ReportOverride",
+                      "function": "$outcome = 'policy_override_required';\n$message = 'A mandatory_overridable policy failed; an authorized user must override it in HCP Terraform: ' + $run_url;"
+                    }
+                  ],
+                  "else": [
+                    {
+                      "action": "if",
+                      "name": "IfOtherEnd",
+                      "condition": "['discarded','canceled','force_canceled','policy_soft_failed'].includes($run_status)",
+                      "then": [
+                        {
+                          "name": "ReportOtherEnd",
+                          "function": "$outcome = $run_status;\n$message = 'Run ended as ' + $run_status + ' before apply: ' + $run_url;"
+                        }
+                      ],
+                      "else": [
+                        {
+                          "action": "comment",
+                          "value": "6. Policies passed and the run is waiting to be applied"
+                        },
+                        {
+                          "action": "if",
+                          "name": "IfApplyViaApi",
+                          "condition": "$apply_via === 'api'",
+                          "then": [
+                            {
+                              "action": "comment",
+                              "value": "Concert confirms the apply. Retries while HCP Terraform briefly answers 409 'transition not allowed'."
+                            },
+                            {
+                              "action": "while",
+                              "name": "ConfirmApply",
+                              "condition": "!$apply_sent && $apply_tries < 12",
+                              "blocks": [
+                                {
+                                  "name": "CountTry",
+                                  "function": "$apply_tries = $apply_tries + 1;"
+                                },
+                                {
+                                  "action": "try",
+                                  "name": "TryApply",
+                                  "try": [
+                                    {
+                                      "action": "system/HashiCorp/Terraform/Runs/Apply a Run",
+                                      "name": "ApplyRun",
+                                      "inputs": [
+                                        {
+                                          "name": "authKey",
+                                          "value": "$tfc_auth"
+                                        },
+                                        {
+                                          "name": "run_id",
+                                          "value": "$run_id"
+                                        },
+                                        {
+                                          "name": "body",
+                                          "value": "{ \"comment\": \"Approved in IBM Concert workflow\" }"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "action": "assign",
+                                      "name": "MarkApplySent",
+                                      "variable": "$apply_sent",
+                                      "value": "true"
+                                    }
+                                  ],
+                                  "catch": [
+                                    {
+                                      "action": "system/Common/Sleep",
+                                      "name": "RetryDelay",
+                                      "inputs": [
+                                        {
+                                          "name": "seconds",
+                                          "value": "$poll_seconds"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "action": "if",
+                              "name": "IfApplyNotSent",
+                              "condition": "!$apply_sent",
+                              "then": [
+                                {
+                                  "name": "FailApply",
+                                  "function": "throw new Error('HCP Terraform did not accept the apply. Confirm it in the UI: ' + $run_url);"
+                                }
+                              ],
+                              "else": []
+                            }
+                          ],
+                          "else": [
+                            {
+                              "name": "NoteWaitingForHuman",
+                              "function": "$message = 'Waiting for a human to click Confirm & apply: ' + $run_url;"
+                            }
+                          ]
+                        },
+                        {
+                          "action": "comment",
+                          "value": "7. Wait for the apply to finish"
+                        },
+                        {
+                          "action": "assign",
+                          "name": "ResetPolls",
+                          "variable": "$polls",
+                          "value": "0"
+                        },
+                        {
+                          "action": "assign",
+                          "name": "ResetDone",
+                          "variable": "$apply_done",
+                          "value": "false"
+                        },
+                        {
+                          "action": "while",
+                          "name": "WaitForApply",
+                          "condition": "!$apply_done",
+                          "blocks": [
+                            {
+                              "action": "system/Common/Sleep",
+                              "name": "ApplyPollDelay",
+                              "inputs": [
+                                {
+                                  "name": "seconds",
+                                  "value": "$poll_seconds"
+                                }
+                              ]
+                            },
+                            {
+                              "action": "system/HashiCorp/Terraform/Runs/Get Run Details",
+                              "name": "GetRunAfterApply",
+                              "inputs": [
+                                {
+                                  "name": "authKey",
+                                  "value": "$tfc_auth"
+                                },
+                                {
+                                  "name": "run_id",
+                                  "value": "$run_id"
+                                }
+                              ]
+                            },
+                            {
+                              "name": "EvaluateApply",
+                              "function": "$run_status = $GetRunAfterApply.result.data.attributes.status;\n$polls = $polls + 1;\nif (['applied','errored','discarded','canceled','force_canceled'].includes($run_status)) { $apply_done = true; }\nelse if ($polls >= $max_apply_polls) { $apply_done = true; $timed_out = true; }"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ReportApply",
+                          "function": "if ($run_status === 'applied') {\n  $outcome = 'applied';\n  $message = 'APPLIED: ' + $variable_key + ' = ' + $variable_value + ' (was ' + $previous_value + '). Concert records the run and closes the loop: ' + $run_url;\n} else if ($timed_out) {\n  $outcome = 'timeout';\n  $message = 'Still waiting for the apply (status ' + $run_status + '): ' + $run_url;\n} else {\n  $outcome = $run_status;\n  $message = 'Run finished as ' + $run_status + ': ' + $run_url;\n}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "name": "tfc_auth",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "any"
+      },
+      "value": "\"\"",
+      "meta": {
+        "authType": "HashiCorp/Terraform",
+        "subType": "authentication"
+      }
+    },
+    {
+      "name": "org",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"steve-weaver-demo-org\""
+    },
+    {
+      "name": "workspace",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"concert-demo-app\""
+    },
+    {
+      "name": "variable_key",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"instance_type\""
+    },
+    {
+      "name": "variable_value",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"m5.2xlarge\""
+    },
+    {
+      "name": "apply_via",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"ui\""
+    },
+    {
+      "name": "tfc_host",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"https://app.terraform.io\""
+    },
+    {
+      "name": "poll_seconds",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "5"
+    },
+    {
+      "name": "max_polls",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "120"
+    },
+    {
+      "name": "max_apply_polls",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "360"
+    },
+    {
+      "name": "outcome",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "message",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_id",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_url",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_status",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "workspace_id",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "variable_id",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "previous_value",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "plan_done",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "apply_done",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "timed_out",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "apply_sent",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "apply_tries",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "polls",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "planned_polls",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    }
+  ],
+  "meta": {
+    "workerGroup": "default",
+    "created": 1796237250634,
+    "lastUpdated": 1796237250634,
+    "description": "Demo 1: Concert requests an infrastructure change (a workspace variable + a run); HCP Terraform plans it, evaluates Terraform policy, and applies only if allowed. Outputs: outcome (blocked_by_policy | applied | no_changes | ...), message, run_url."
+  },
+  "finally": null
+}
