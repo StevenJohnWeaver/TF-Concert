@@ -19,12 +19,17 @@ Demo 2 needs a "vulnerable" image (what the stack starts on) and a "patched"
 image (the fix). Two Amazon Linux 2023 releases a few months apart work well:
 
 ```bash
-aws ec2 describe-images --owners amazon --region us-east-1 \
-  --filters "Name=name,Values=al2023-ami-2023.*-x86_64" \
-  --query 'sort_by(Images,&CreationDate)[-8:].[ImageId,Name,CreationDate]' --output table
+aws ec2 describe-images --owners amazon --region us-east-1 --include-deprecated --no-cli-pager --filters "Name=name,Values=al2023-ami-2023.*-kernel-6.1-x86_64" --query 'sort_by(Images,&CreationDate)[].[ImageId,Name,CreationDate]' --output text | awk '{m=substr($3,1,7); if (!(m in seen)) {seen[m]=1; print}}'
 ```
 
-Pick an older one as **vulnerable** and the newest as **patched**. If Concert
+This lists the first kernel-6.1 build of each month. Use the same kernel line
+for both images, so the fix is purely "old build → patched build".
+`--include-deprecated` is needed because AWS hides older AMIs from listings
+once they're deprecated, though you can still launch them by ID.
+
+Pick one from **4–8 months ago** as **vulnerable** (a build only a few weeks
+old will have few CVEs for Inspector to find), and the newest build as
+**patched**. If Concert
 Protect in your environment reports a real CVE on a particular image, use that
 image. A real finding makes a much better story than a made-up one.
 
