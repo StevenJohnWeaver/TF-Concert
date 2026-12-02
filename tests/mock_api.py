@@ -102,7 +102,7 @@ def advance(r):
 def run_json(r):
     return {"id": r["id"], "type": "runs",
             "attributes": {"status": r["status"], "message": r["message"],
-                           "actions": {"is-confirmable": r["status"] == "tf_policy_checked",
+                           "actions": {"is-confirmable": r["status"] in ("planned", "tf_policy_checked"),
                                        "is-discardable": r["status"] == "tf_policy_checked"}},
             "relationships": {"configuration-version": {"data": {"id": "cv-" + r["id"], "type": "configuration-versions"}}}}
 
@@ -175,14 +175,18 @@ class H(BaseHTTPRequestHandler):
             advance(r)
             return self.send(200, {"data": run_json(r)})
         if p.startswith("/api/v2/runs/") and p.endswith("/actions/apply"):
-            S["runs"][parts[4]]["confirmed"] = True
+            r = S["runs"][parts[4]]
+            if r["status"] != "tf_policy_checked":
+                advance(r)  # time passes between retries
+                return self.send(409, {"errors": [{"status": "409", "title": "transition not allowed"}]})
+            r["confirmed"] = True
             return self.send(202, {})
         if p.startswith("/api/v2/runs/") and p.endswith("/actions/discard"):
             S["runs"][parts[4]]["status"] = "discarded"
             return self.send(202, {})
         if p.startswith("/api/v2/runs/") and p.endswith("/tf-policy-evaluations"):
             r = S["runs"][parts[4]]
-            st = "failed" if r["failures"] else "passed"
+            st = "running" if r["status"] in ("pending", "planning", "planned") else ("failed" if r["failures"] else "passed")
             # Like HCP Terraform: a Plan-stage evaluation, plus an Apply-stage one
             # that stays pending until the apply runs.
             apply_st = "passed" if r["status"] in ("applying", "applied") else "pending"

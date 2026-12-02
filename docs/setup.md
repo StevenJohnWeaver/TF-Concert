@@ -185,6 +185,23 @@ Concert Workflows.
 | `REPORT_FORMAT` | `JSON` |
 | `is_s3_regional_endpoint` | `true` |
 
+**Recommended: export only the demo instances.** The template asks Inspector
+for every finding in the account (`"filterCriteria": {}`), so any other
+instances in the sandbox would show up in Concert Protect too. In the imported
+workflow, open the **Create Findings Report** block (`TriggerFindingReportScan`)
+and change `filterCriteria` in its Body to:
+
+```json
+"filterCriteria": {
+    "resourceTags": [
+        { "comparison": "EQUALS", "key": "tfc_workspace", "value": "concert-demo-app" }
+    ]
+}
+```
+
+Every demo resource carries that tag (the provider's `default_tags`), so the
+report contains just the two app instances.
+
 The workflow asks Inspector for a findings report, waits for it in S3, and
 uploads it to Concert as a VM scan. The upload block in the template has no
 auth input, so it uses Concert Workflows' own connection to Concert. If that

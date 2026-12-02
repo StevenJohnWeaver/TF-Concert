@@ -170,12 +170,26 @@ wait_run() {
 		fi
 		[[ "$TERMINAL_STATUSES" == *" $status "* ]] && break
 		if [[ "$mode" == decision ]]; then
-			[[ "$confirmable" == true ]] && break
+			# "Confirmable" can show up while the Plan-stage Terraform policy
+			# evaluation is still running; wait for it to finish first.
+			if [[ "$confirmable" == true ]] && ! tf_policy_plan_pending "$run_id"; then
+				break
+			fi
 			[[ "$DECISION_STATUSES" == *" $status "* ]] && break
 		fi
 		sleep "$POLL_SECONDS"
 	done
 	echo "$status"
+}
+
+# Succeeds if an Init- or Plan-stage Terraform policy evaluation hasn't
+# finished yet. (The Apply-stage one is pending until the apply, by design.)
+tf_policy_plan_pending() {
+	local n
+	n=$(SHOW_CALLS=0 tfc GET "/runs/$1/tf-policy-evaluations" 2>/dev/null |
+		jq '[.data[]? | select(.attributes["stage-type"] != "Apply")
+			| select(.attributes.status as $s | ["pending","queued","running"] | index($s))] | length' 2>/dev/null || echo 0)
+	[[ "${n:-0}" -gt 0 ]]
 }
 
 # Prints a policy summary for the run and returns 0 if every Terraform policy
@@ -242,9 +256,19 @@ tfc_apply_gate() {
 	case "${choice:-u}" in
 	a | api)
 		step "Concert confirms the apply"
-		tfc POST "/runs/$run_id/actions/apply" \
-			"$(jq -n '{comment: "Approved in IBM Concert workflow"}')" >/dev/null
-		ok "apply confirmed"
+		# HCP Terraform can briefly refuse (HTTP 409) while the run moves between
+		# post-plan stages, even though it already reports is-confirmable.
+		local try
+		for try in $(seq 1 12); do
+			if tfc POST "/runs/$run_id/actions/apply" \
+				"$(jq -n '{comment: "Approved in IBM Concert workflow"}')" >/dev/null 2>&1; then
+				ok "apply confirmed"
+				break
+			fi
+			[[ "$try" == 12 ]] && die "HCP Terraform still refuses the apply. Confirm it in the UI: $(run_url "$run_id")"
+			info "run not ready to apply yet, retrying in 5s"
+			sleep 5
+		done
 		;;
 	d | discard)
 		step "Discarding the run"
