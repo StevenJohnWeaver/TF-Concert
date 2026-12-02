@@ -222,3 +222,11 @@ with open(out, "w") as f:
     json.dump(flow, f, indent=2)
     f.write("\n")
 print("wrote", out)
+
+# Concert Workflows imports zips (IBM's templates ship as a zip holding the
+# flow JSON at its root), so write one next to the JSON.
+import os, zipfile
+zpath = os.path.splitext(out)[0] + ".zip"
+with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(out, arcname=os.path.basename(out))
+print("wrote", zpath)
