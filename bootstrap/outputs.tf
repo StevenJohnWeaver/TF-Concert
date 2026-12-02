@@ -3,7 +3,7 @@ output "workspace_id" {
 }
 
 output "workspace_url" {
-  value = "https://${var.tfc_hostname}/app/${var.tfc_org}/workspaces/${var.workspace_name}"
+  value = "https://${var.tfc_hostname}/app/${local.tfc_org}/workspaces/${var.workspace_name}"
 }
 
 output "aws_run_role_arn" {
@@ -11,7 +11,7 @@ output "aws_run_role_arn" {
 }
 
 output "concert_team_token" {
-  description = "Store this as a Concert credential (and in TFC_TOKEN for the scripts). `terraform output -raw concert_team_token`"
+  description = "The Concert team token, for Concert's HashiCorp Terraform authentication and TFC_TOKEN in .env. Read it with scripts/bootstrap-outputs.sh."
   value       = tfe_team_token.concert.token
   sensitive   = true
 }
@@ -36,7 +36,12 @@ output "concert_aws_access_key_id" {
 }
 
 output "concert_aws_secret_access_key" {
-  description = "Secret Access Key for Concert's Amazon Web Services authentication. `terraform output -raw concert_aws_secret_access_key`"
+  description = "Secret Access Key for Concert's Amazon Web Services authentication. Read it with scripts/bootstrap-outputs.sh."
   value       = var.enable_inspector ? aws_iam_access_key.concert[0].secret : null
   sensitive   = true
+}
+
+output "bootstrap_aws_run_role_arn" {
+  description = "Set as TFC_AWS_RUN_ROLE_ARN on the bootstrap workspace after its first run (with TFC_AWS_PROVIDER_AUTH = true), then delete the temporary AWS keys."
+  value       = aws_iam_role.bootstrap.arn
 }

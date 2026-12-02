@@ -10,7 +10,7 @@ Build spec for the Concert Workflows version of `scripts/demo1.sh`, using the
    [automation-library.ibm.com/integrations/HashiCorp](https://automation-library.ibm.com/integrations/HashiCorp).
    PLI packages need Concert Workflows **3.2.0+**. Older releases use the `.ssi.zip` packages.
 2. **Create a connection** of type *HashiCorp Terraform*. It has two fields:
-   - **User API token**: paste the team token from `bootstrap` (`terraform output -raw concert_team_token`). The field is labelled "User API token" and takes a 90-character token. HCP Terraform team tokens have the same format, but **test it with the connection's Test Auth** before relying on it.
+   - **User API token**: paste the team token from `scripts/bootstrap-outputs.sh` (setup step 3.8). The field is labelled "User API token" and takes a 90-character token. HCP Terraform team tokens have the same format, but **test it with the connection's Test Auth** before relying on it.
    - **Host**: leave empty for HCP Terraform; set it only for Terraform Enterprise.
 
 The native blocks are thin wrappers over the HCP Terraform API. Each takes

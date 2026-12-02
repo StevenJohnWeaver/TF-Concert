@@ -80,10 +80,10 @@ scripts/reset.sh                                # Demo 1 back to t3.micro, open 
 Demo 2 leaves the stack on the patched AMI. To run it again you need the
 vulnerable image back, and the policy, correctly, won't allow that. So:
 
-1. Add the vulnerable AMI to `approved_amis` in `bootstrap/terraform.tfvars` and run `terraform apply` there.
+1. Add the vulnerable AMI back to `approved_amis` in `bootstrap/demo.auto.tfvars`, commit, and confirm the `concert-demo-bootstrap` run.
 2. `source .env && scripts/reset.sh --ami "$VULNERABLE_AMI"`. This commits to `main` and closes leftover `concert/*` PRs.
 3. Confirm the resulting run in HCP Terraform.
-4. Remove the vulnerable AMI from `approved_amis` and run `terraform apply` in `bootstrap/` again.
+4. Remove the vulnerable AMI from `approved_amis` again, commit, and confirm the `concert-demo-bootstrap` run.
 5. Wait for Inspector to scan the new instances (Inspector → Resources coverage), then rerun *Fetch Scan files from AWS Inspector* so Protect shows the finding again.
 
 Or keep a third AMI around and treat each rehearsal as "patched → newer patched".

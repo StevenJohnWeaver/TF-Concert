@@ -21,6 +21,7 @@ expect() { # expected_exit description cmd...
 	if [[ "$got" == "$want" ]]; then results+=("PASS  $desc (exit $got)"); else results+=("FAIL  $desc (exit $got, wanted $want)"); fi
 }
 
+expect 0 "bootstrap outputs (sensitive values via API)" env BOOTSTRAP_TOKEN=mock scripts/bootstrap-outputs.sh
 expect 0 "preflight" scripts/preflight.sh
 expect 2 "Demo 1 pass 1: m5.2xlarge blocked by policy" scripts/demo1.sh m5.2xlarge
 expect 0 "Demo 1 pass 2: t3.small applied" scripts/demo1.sh t3.small

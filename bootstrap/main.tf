@@ -1,7 +1,9 @@
-# One-time setup for both demos. Run locally (or in its own HCP Terraform
-# workspace) with:
-#   - TFE_TOKEN: a user or org token that can manage workspaces, teams and policies
-#   - AWS credentials for the sandbox account (admin, just for this bootstrap)
+# One-time setup for both demos. Runs in its own HCP Terraform workspace
+# (concert-demo-bootstrap, working directory bootstrap/), configured by the
+# committed demo.auto.tfvars. Workspace environment variables:
+#   - TFE_TOKEN: an organization-owner token (manages workspaces, teams, policy sets)
+#   - AWS: temporary keys for the first run, then dynamic credentials via the
+#     role in self.tf. See docs/setup.md, step 3.
 #
 # It creates:
 #   - the demo project and VCS-backed workspace (auto-apply OFF)
@@ -29,9 +31,17 @@ terraform {
   }
 }
 
+locals {
+  # Explicit tfc_org wins; otherwise use the org of the workspace running this.
+  tfc_org = coalesce(var.tfc_org, try(split("/", var.TFC_WORKSPACE_SLUG)[0], null))
+}
+
+# Authenticates with the TFE_TOKEN environment variable (a sensitive variable
+# on the bootstrap workspace). HCP Terraform has no dynamic credentials for
+# the tfe provider.
 provider "tfe" {
   hostname     = var.tfc_hostname
-  organization = var.tfc_org
+  organization = local.tfc_org
 }
 
 provider "aws" {
@@ -149,7 +159,7 @@ data "aws_iam_policy_document" "tfc_trust" {
     condition {
       test     = "StringLike"
       variable = "${var.tfc_hostname}:sub"
-      values   = ["organization:${var.tfc_org}:project:${var.project_name}:workspace:${var.workspace_name}:run_phase:*"]
+      values   = ["organization:${local.tfc_org}:project:${var.project_name}:workspace:${var.workspace_name}:run_phase:*"]
     }
   }
 }

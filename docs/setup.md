@@ -7,10 +7,10 @@ waiting on AWS and HCP Terraform.
 
 | | |
 |---|---|
-| HCP Terraform | An org on **Standard or above** (policies and teams), and a token that can manage workspaces, teams and policies |
+| HCP Terraform | An org on **Standard or above** (policies and teams), and an organization-owner token for the bootstrap workspace |
 | GitHub | A repo for this kit, connected to HCP Terraform through the GitHub App or an OAuth VCS provider |
-| AWS | A sandbox account, plus admin credentials for the one-time bootstrap |
-| Tools | `terraform` ≥ 1.17, `curl`, `jq`, `base64`, `tfpolicy` CLI (for policy tests); optional `aws` CLI |
+| AWS | A sandbox account, plus temporary admin keys for the bootstrap's first run |
+| Tools | `curl`, `jq`, `base64` for the scripts; `tfpolicy` CLI for policy tests; `aws` CLI to list AMIs. No local Terraform: everything runs in HCP Terraform. |
 | Concert | An instance with Workflows enabled, and Concert Protect with findings on EC2 instances (Demo 2) |
 
 ## 1. Pick the two AMIs
@@ -38,37 +38,100 @@ image. A real finding makes a much better story than a made-up one.
 Push this directory to a new repo. Put the vulnerable AMI in
 `terraform/terraform.tfvars` and commit it to `main`.
 
-## 3. Bootstrap HCP Terraform and AWS
+## 3. Bootstrap in HCP Terraform
+
+Everything runs in HCP Terraform. The bootstrap is a workspace of its own,
+connected to this repo, and its settings are in the committed file
+`bootstrap/demo.auto.tfvars`. You never run `terraform` locally.
+
+### 3.1 Fill in the settings and commit
+
+Edit `bootstrap/demo.auto.tfvars`. `github_repo`, `aws_region` and both AMIs
+are already set. Fill in **one** VCS connection ID:
+
+- `vcs_oauth_token_id` (`ot-…`): Organization settings → Version Control → Providers, or
+- `github_app_installation_id` (`ghain-…`): if your org connects GitHub through the HCP Terraform GitHub App.
+
+Leave both AMIs in `approved_amis` for now. Commit to `main`.
+
+### 3.2 Create the bootstrap workspace
+
+In HCP Terraform: **Workspaces → New → Workspace → Version Control Workflow**.
+
+- Repository: **TF-Concert**
+- Workspace name: **`concert-demo-bootstrap`** (must match `bootstrap_workspace_name` in the tfvars file)
+- Advanced options:
+  - Terraform working directory: **`bootstrap`**
+  - VCS triggers: *Only trigger runs when files in specified paths change*, with pattern **`bootstrap/**/*`**
+  - Apply method: **Manual apply**
+
+Don't start a run yet.
+
+### 3.3 Add the workspace variables
+
+On `concert-demo-bootstrap` → **Variables**, add these as **Environment variables**:
+
+| Key | Value | Sensitive |
+|---|---|---|
+| `TFE_TOKEN` | a token that can manage workspaces, teams and policy sets: a user API token of an **organization owner**, or the owners team token | yes |
+| `AWS_ACCESS_KEY_ID` | sandbox admin key, **for the first run only** | yes |
+| `AWS_SECRET_ACCESS_KEY` | its secret | yes |
+| `AWS_SESSION_TOKEN` | only if the keys are temporary (SSO / assumed role) | yes |
+
+The AWS keys are temporary. The first run creates an IAM role the bootstrap
+workspace can assume itself, and step 3.5 switches it over.
+
+### 3.4 First bootstrap run
+
+**Actions → Start new run**. Review the plan, then **Confirm & apply**. It
+creates:
+- the `concert-demo-app` workspace (VCS, working directory `terraform`, Terraform 1.17, auto-apply off) and its variables;
+- AWS dynamic credentials for both workspaces;
+- the Terraform policy set (reads `policies/`) and its `approved_amis` parameter;
+- the `ibm-concert` team and its token;
+- the Amazon Inspector setup (step 3b).
+
+### 3.5 Switch the bootstrap to dynamic AWS credentials
+
+On `concert-demo-bootstrap` → **Variables**:
+
+1. Add environment variable `TFC_AWS_PROVIDER_AUTH` = `true`.
+2. Add environment variable `TFC_AWS_RUN_ROLE_ARN` = the `bootstrap_aws_run_role_arn` value from the workspace's **Outputs** tab.
+3. **Delete** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN`). Static keys take precedence over dynamic credentials, so they must go.
+4. Start a new run. It should plan with **no changes**, which proves the role works.
+5. Deactivate the temporary access key in AWS IAM.
+
+### 3.6 First deploy of the app stack
+
+The approved-AMI policy checks every instance a run *creates*, and the
+first deploy creates instances on the vulnerable image. That's why both AMIs
+are approved for now.
+
+1. On `concert-demo-app`: **Actions → Start new run**.
+2. Check the **Terraform policy** result on the run: both policies should pass. If `approved-amis` **errors** instead, the policy set parameter wasn't read as a list. Put the AMI list in the `default` of `input "approved_amis"` in `policies/approved-amis.policy.hcl`, commit, and run again.
+3. **Confirm & apply**. Two `t3.micro` instances come up on the vulnerable AMI.
+
+### 3.7 Lock the image list down
+
+In `bootstrap/demo.auto.tfvars`, delete the vulnerable AMI (the second line of
+`approved_amis`) and commit. That triggers a run on `concert-demo-bootstrap`;
+confirm it. From then on, the running instances are left alone (an in-place
+update isn't a create), but nothing new can be built from the vulnerable image.
+
+### 3.8 Collect the secrets
+
+The team token and Concert's AWS secret key are sensitive outputs, so the
+UI won't show them. Read them through the API with the same owner token you
+used for `TFE_TOKEN`:
 
 ```bash
-cd bootstrap
-cp terraform.tfvars.example terraform.tfvars   # fill it in
-export TFE_TOKEN=...                            # org-level token
-# AWS sandbox admin credentials in the environment
-terraform init
-terraform apply
+BOOTSTRAP_TOKEN=<owner token> TFC_ORG=<your org> WRITE_ENV=1 scripts/bootstrap-outputs.sh
 ```
 
-The policy set is **VCS-backed**: HCP Terraform reads `policies/` from this
-repo, so commit the policies before running bootstrap. The approved AMI list
-reaches the policy as the `approved_amis` policy set parameter.
-
-**First deploy (one-time):** the approved-AMI policy checks every instance a
-run *creates*, and the stack's first deploy creates instances on the
-vulnerable image. So for the first deploy only:
-
-1. Put **both** AMIs in `approved_amis` and run `terraform apply` in `bootstrap/`.
-2. In HCP Terraform, start a run on `concert-demo-app` and confirm it. Two `t3.micro` instances come up.
-3. Remove the vulnerable AMI from `approved_amis` and run `terraform apply` again.
-
-From then on, a running instance on the vulnerable image is left alone (an
-in-place update isn't a create), but nothing new can be built from it.
-
-Then:
-
-```bash
-terraform output -raw concert_team_token   # -> TFC_TOKEN, and a Concert credential
-```
+This prints:
+- the **team token**: put it in Concert's *HashiCorp Terraform* authentication. With `WRITE_ENV=1` it's also written to `.env` as `TFC_TOKEN`.
+- Concert's **AWS access key and secret** (step 3b);
+- the **Inspector workflow inputs** (step 3b).
 
 ## 3b. Real findings: Amazon Inspector → Concert Protect
 
@@ -81,8 +144,7 @@ already did the AWS side:
 - an S3 bucket and KMS key for findings reports;
 - an IAM user that Concert uses to fetch reports.
 
-The instance profile reaches the instances on the next workspace run, as an
-in-place update. If you deployed before adding it, queue a run and confirm it.
+The instances get the instance profile from their first deploy (step 3.6).
 
 **1. Wait for Inspector to scan.** In the AWS console, go to Inspector →
 Resources coverage → EC2. Both instances should show as *Actively monitoring*,
@@ -97,22 +159,15 @@ from [automation-library.ibm.com/integrations/AWS](https://automation-library.ib
 (PLI packages need 3.2.0+), then Integrations → **Import**.
 
 **3. Create the AWS authentication.** Authentications → Create → Service
-**Amazon Web Services**:
-
-```bash
-cd bootstrap
-terraform output concert_aws_access_key_id
-terraform output -raw concert_aws_secret_access_key
-```
-
-Leave Session Token empty. Test it.
+**Amazon Web Services**. Use the access key ID and secret from
+`scripts/bootstrap-outputs.sh` (step 3.8). Leave Session Token empty, and test it.
 
 **4. Import IBM's ingestion workflow.** Download
 [`Fetch_Scan_files_from_AWS_Inspector.zip`](https://raw.githubusercontent.com/IBM/Concert/refs/tags/v3.1.0/concert-workflows/Vulnerability/Scans/Fetch_Scan_files_from_AWS_Inspector.zip)
 (IBM's v3.1.0 template, matching your Concert version) and import it in
 Concert Workflows.
 
-**5. Run it** with the values from `terraform output inspector_workflow_inputs`:
+**5. Run it** with the *Inspector workflow inputs* from `scripts/bootstrap-outputs.sh`:
 
 | Input | Value |
 |---|---|

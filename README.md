@@ -15,7 +15,7 @@ Terraform: Demo Flow & Speaker Notes*.
 
 ```
 terraform/          App stack the workspace manages (2 × EC2, tagged tfc_workspace/tfc_org)
-bootstrap/          One-time setup: workspace, variables, AWS dynamic creds, policy set, Concert team + token,
+bootstrap/          One-time setup, run in its own HCP Terraform workspace (settings in demo.auto.tfvars): workspace, variables, AWS dynamic creds, policy set, Concert team + token,
                     and Amazon Inspector (scanning, report bucket + KMS key, Concert's AWS key) for Demo 2's finding
 policies/           Both guardrails in Terraform policy (*.policy.hcl), read by a VCS-backed tfpolicy policy set
 policy-tests/       Test cases for them (`tfpolicy test --policies=policies --tests=policy-tests`)
@@ -24,6 +24,7 @@ scripts/            Every API call in both demos, as curl + jq. These are the "t
   demo1.sh          scripts/demo1.sh m5.2xlarge | t3.small
   demo2.sh          scripts/demo2.sh <patched_ami> <finding_id>
   preflight.sh      read-only readiness check before going on stage
+  bootstrap-outputs.sh  reads the bootstrap's sensitive outputs (team token, Concert's AWS key) via the API
   reset.sh          back to the starting point between rehearsals
 concert/            Build specs for the two Concert workflows, using the native HashiCorp/Github blocks
 docs/setup.md       From zero to a rehearsable demo

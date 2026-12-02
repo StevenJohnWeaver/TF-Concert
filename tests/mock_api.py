@@ -38,6 +38,16 @@ S = {
 }
 
 
+BOOT_OUTPUTS = {  # name -> (value, sensitive)
+    "concert_team_token": ("mock-team-token.atlasv1.xyz", True),
+    "workspace_url": ("https://app.terraform.io/app/demo-org/workspaces/concert-demo-app", False),
+    "bootstrap_aws_run_role_arn": ("arn:aws:iam::123456789012:role/concert-demo-bootstrap-tfc-run", False),
+    "concert_aws_access_key_id": ("AKIAMOCK", False),
+    "concert_aws_secret_access_key": ("mock-secret", True),
+    "inspector_workflow_inputs": ({"BUCKET_NAME": "concert-demo-app-inspector-x", "BUCKET_ARN": "arn:aws:kms:us-east-1:123456789012:key/mock"}, False),
+}
+
+
 def tfvars_ami(sha):
     text = S["files"][(sha, "terraform/terraform.tfvars")]
     for line in text.splitlines():
@@ -130,6 +140,16 @@ class H(BaseHTTPRequestHandler):
         if not p.startswith("/archivist/") and not self.headers.get("Authorization", "").startswith("Bearer "):
             return self.send(401, {"errors": [{"title": "unauthorized"}]})
         # ---------------- HCP Terraform ----------------
+        if p == f"/api/v2/organizations/{ORG}/workspaces/concert-demo-bootstrap" and m == "GET":
+            return self.send(200, {"data": {"id": "ws-boot", "type": "workspaces", "attributes": {"name": "concert-demo-bootstrap"}}})
+        if p == "/api/v2/workspaces/ws-boot/current-state-version-outputs":
+            outs = [(k, v, sens) for k, (v, sens) in BOOT_OUTPUTS.items()]
+            return self.send(200, {"data": [{"id": "wsout-" + k, "type": "state-version-outputs",
+                                             "attributes": {"name": k, "sensitive": sens, "value": None if sens else v}}
+                                            for k, v, sens in outs]})
+        if p.startswith("/api/v2/state-version-outputs/wsout-"):
+            k = p.rsplit("wsout-", 1)[1]
+            return self.send(200, {"data": {"id": "wsout-" + k, "attributes": {"name": k, "value": BOOT_OUTPUTS[k][0]}}})
         if p == f"/api/v2/organizations/{ORG}/workspaces/{WS}" and m == "GET":
             return self.send(200, {"data": {"id": WS_ID, "type": "workspaces", "attributes": {
                 "name": WS, "auto-apply": False, "locked": False, "working-directory": "terraform",

@@ -5,7 +5,21 @@ variable "tfc_hostname" {
 
 variable "tfc_org" {
   type        = string
-  description = "HCP Terraform organization (Standard tier or above, for policies and teams)."
+  default     = null
+  description = "HCP Terraform organization (Standard tier or above, for policies and teams). Leave unset when this runs in HCP Terraform: it is read from the bootstrap workspace."
+}
+
+# Set automatically by HCP Terraform on every run ("<org>/<workspace>").
+variable "TFC_WORKSPACE_SLUG" {
+  type        = string
+  default     = null
+  description = "Set automatically by HCP Terraform. Do not set by hand."
+}
+
+variable "bootstrap_workspace_name" {
+  type        = string
+  default     = "concert-demo-bootstrap"
+  description = "Name of the HCP Terraform workspace that runs this bootstrap. It gets its own AWS dynamic-credentials role (self.tf)."
 }
 
 variable "project_name" {
