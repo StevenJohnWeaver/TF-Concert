@@ -73,7 +73,7 @@ On `concert-demo-bootstrap` → **Variables**, add these as **Environment variab
 
 | Key | Value | Sensitive |
 |---|---|---|
-| `TFE_TOKEN` | a token that can manage workspaces, teams and policy sets: the **owners team token**, or a user API token of an organization owner | yes |
+| `TFE_TOKEN` | **your user API token** (User settings → Tokens). You must be an organization owner, and your HCP Terraform account must be linked to GitHub through the GitHub App, which it is if you created this workspace with the GitHub App. Team and organization tokens can't create GitHub App-connected workspaces or policy sets. | yes |
 | `AWS_ACCESS_KEY_ID` | sandbox admin key, **for the first run only** | yes |
 | `AWS_SECRET_ACCESS_KEY` | its secret | yes |
 | `AWS_SESSION_TOKEN` | only if the keys are temporary (SSO / assumed role) | yes |
@@ -90,6 +90,12 @@ creates:
 - the Terraform policy set (reads `policies/`) and its `approved_amis` parameter;
 - the `ibm-concert` team and its token;
 - the Amazon Inspector setup (step 3b).
+
+If the first run fails with **EntityAlreadyExists** on the OIDC provider, the
+account already has one for `app.terraform.io`. Set `create_oidc_provider =
+false` in `demo.auto.tfvars`, commit, and run again. The existing provider
+must list `aws.workload.identity` as an audience (IAM → Identity providers),
+which it does if it was set up for HCP Terraform dynamic credentials.
 
 ### 3.5 Switch the bootstrap to dynamic AWS credentials
 

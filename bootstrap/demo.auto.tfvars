@@ -14,6 +14,10 @@ github_branch = "main"
 
 aws_region = "us-east-1" # the AMIs below only exist in us-east-1
 
+# This AWS account already has an IAM OIDC provider for app.terraform.io, so
+# reuse it instead of creating a second one.
+create_oidc_provider = false
+
 # FIRST DEPLOY: both images, so the stack can be built on the vulnerable one.
 # AFTER THE FIRST DEPLOY: remove the vulnerable AMI (the second line) and
 # commit. From then on, only the patched image is approved for new instances.
