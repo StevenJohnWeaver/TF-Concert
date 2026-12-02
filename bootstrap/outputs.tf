@@ -25,7 +25,7 @@ output "inspector_workflow_inputs" {
     BUCKET_ARN              = aws_kms_key.inspector_reports[0].arn # yes, the KMS key ARN
     aws_region              = var.aws_region
     keyPrefix               = "reports"
-    REPORT_FORMAT           = "JSON"
+    REPORT_FORMAT           = "CSV"
     is_s3_regional_endpoint = true
   } : null
 }

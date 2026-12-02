@@ -168,10 +168,22 @@ from [automation-library.ibm.com/integrations/AWS](https://automation-library.ib
 **Amazon Web Services**. Use the access key ID and secret from
 `scripts/bootstrap-outputs.sh` (step 3.8). Leave Session Token empty, and test it.
 
-**4. Import IBM's ingestion workflow.** Download
-[`Fetch_Scan_files_from_AWS_Inspector.zip`](https://raw.githubusercontent.com/IBM/Concert/refs/tags/v3.1.0/concert-workflows/Vulnerability/Scans/Fetch_Scan_files_from_AWS_Inspector.zip)
-(IBM's v3.1.0 template, matching your Concert version) and import it in
-Concert Workflows.
+**4. Import the ingestion workflow, fixed.** Use a patched copy of IBM's
+*Fetch Scan files from AWS Inspector* (v3.1.0, matching your Concert version),
+not the original. Build it with:
+
+```bash
+python3 concert/workflows/patch_inspector_template.py
+```
+
+Then import `concert/workflows/Fetch_Scan_files_from_AWS_Inspector_csvfix.zip`.
+The original splits Inspector's CSV on every comma, but quoted fields such as
+**Resource Tags** contain commas, and ours always do (the default tags). That
+shifts every later column. Concert accepts the upload but gets findings with no
+CVE, package or resource type, so **nothing shows up in Protect**. The patched
+copy parses CSV properly, filters the report to `tfc_workspace =
+concert-demo-app`, and defaults to CSV. (The original's JSON path didn't
+produce host findings either.)
 
 **5. Run it** with the *Inspector workflow inputs* from `scripts/bootstrap-outputs.sh`:
 
@@ -182,14 +194,13 @@ Concert Workflows.
 | `BUCKET_NAME` | `inspector_workflow_inputs.BUCKET_NAME` |
 | `BUCKET_ARN` | **the KMS key ARN** (`inspector_workflow_inputs.BUCKET_ARN`). The template passes this input to Inspector as `kmsKeyArn`, whatever its name says. |
 | `keyPrefix` | `reports` |
-| `REPORT_FORMAT` | `JSON` |
+| `REPORT_FORMAT` | `CSV` (the default in the patched copy) |
 | `is_s3_regional_endpoint` | `true` |
 
-**Recommended: export only the demo instances.** The template asks Inspector
-for every finding in the account (`"filterCriteria": {}`), so any other
-instances in the sandbox would show up in Concert Protect too. In the imported
-workflow, open the **Create Findings Report** block (`TriggerFindingReportScan`)
-and change `filterCriteria` in its Body to:
+**Already done in the patched copy: export only the demo instances.** IBM's
+template asks Inspector for every finding in the account (`"filterCriteria":
+{}`), so other instances in the sandbox would show up in Concert Protect too.
+The patch sets `filterCriteria` in its report blocks to:
 
 ```json
 "filterCriteria": {

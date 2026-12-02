@@ -4,3 +4,6 @@
 .terraform.lock.hcl
 bootstrap/terraform.tfvars
 .env
+
+# built locally from IBM's template by concert/workflows/patch_inspector_template.py
+concert/workflows/Fetch_Scan_files_from_AWS_Inspector_csvfix.zip
