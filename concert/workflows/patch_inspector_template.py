@@ -13,8 +13,8 @@ Fetch_Scan_files_from_AWS_Inspector_csvfix.zip, ready to import, with:
      a comma-separated list.
   2. The Inspector report filtered to the demo (tfc_workspace = concert-demo-app).
   3. A smaller upload: by default only CRITICAL/HIGH findings, with long text
-     columns emptied (inputs SEVERITIES, SLIM_COLUMNS), and a size check
-     (MAX_UPLOAD_MB). The demo's full report converted to 30 MB, which Concert
+     columns emptied, and a size check: constants SEVERITIES, SLIM_COLUMNS and
+     MAX_UPLOAD_MB at the top of the Function_1 block. The demo's full report converted to 30 MB, which Concert
      accepted as "completed" without creating any findings.
   4. REPORT_FORMAT defaulting to CSV (the JSON path uploads the raw report,
      which Concert didn't turn into host findings either).
@@ -84,8 +84,13 @@ SLIM_HELPER = r'''
 // report for an older image is large (the demo's: 14 MB, 3,116 findings),
 // and splitting multi-package findings into one row per package doubles it.
 // Concert accepted a 30 MB upload as "completed" but created no findings.
+// Settings: edit these three lines in the Function_1 block to change them.
+const SEVERITIES = "CRITICAL,HIGH";  // comma-separated; "" ingests every severity
+const SLIM_COLUMNS = true;           // empty long text columns (reference URLs, descriptions)
+const MAX_UPLOAD_MB = 8;             // stop instead of uploading a bigger converted report
+
 function slim_for_concert(rows) {
-    let wanted = String($SEVERITIES || "").split(",").map(s => s.trim().toUpperCase()).filter(s => s);
+    let wanted = String(SEVERITIES || "").split(",").map(s => s.trim().toUpperCase()).filter(s => s);
     let heavy = ["Reference Urls", "Description", "Package Remediation", "Remediation", "Provider",
                  "Network Paths", "Image Digest", "Machine Image Source Resource Id",
                  "Inspector Score Vector", "Vendor Advisory"];
@@ -96,7 +101,7 @@ function slim_for_concert(rows) {
         // clean_aws_inspector splits "pkg1, pkg2" on "," and keeps the space
         let pkgCols = ["Affected Packages", "Package Installed Version", "Fixed in Version", "Package Manager"];
         for (let k = 0; k < pkgCols.length; k++) r[pkgCols[k]] = String(r[pkgCols[k]] == null ? "" : r[pkgCols[k]]).trim();
-        if ($SLIM_COLUMNS) {
+        if (SLIM_COLUMNS) {
             for (let k = 0; k < heavy.length; k++) if (heavy[k] in r) r[heavy[k]] = "";
         }
         out.push(r);
@@ -131,9 +136,9 @@ def patch(flow):
                                     "let transformed = slim_for_concert(clean_aws_inspector(rows));")
                 code = code.replace("$csvFileContent = main(input_data, report_format);",
                                     "$csvFileContent = main(input_data, report_format);\n"
-                                    "if ($csvFileContent && $csvFileContent.length > $MAX_UPLOAD_MB * 1024 * 1024) {\n"
-                                    "    throw new Error(\"Converted report is \" + ($csvFileContent.length / 1048576).toFixed(1) + \" MB, over MAX_UPLOAD_MB (\" + $MAX_UPLOAD_MB + \"). \" +\n"
-                                    "        \"Concert silently ignores very large scans: narrow SEVERITIES or the report filter.\");\n"
+                                    "if ($csvFileContent && $csvFileContent.length > MAX_UPLOAD_MB * 1024 * 1024) {\n"
+                                    "    throw new Error(\"Converted report is \" + ($csvFileContent.length / 1048576).toFixed(1) + \" MB, over MAX_UPLOAD_MB (\" + MAX_UPLOAD_MB + \"). \" +\n"
+                                    "        \"Concert silently ignores very large scans: narrow SEVERITIES (top of Function_1) or the report filter.\");\n"
                                     "}")
                 assert "slim_for_concert(clean_aws_inspector(rows))" in code and "MAX_UPLOAD_MB" in code
                 b["function"] = FIXED_HELPERS + "\n" + SLIM_HELPER + "\n" + code
@@ -148,18 +153,10 @@ def patch(flow):
     for v in flow["variables"]:
         if v["name"] == "REPORT_FORMAT":
             v["value"] = '"CSV"'
-    def new_input(name, typ, value, desc):
-        return {"name": name, "required": False, "isInput": True, "isOutput": False,
-                "level": "INTERMEDIATE", "type": {"type": typ}, "value": value,
-                "meta": {"description": desc}}
-    flow["variables"] += [
-        new_input("SEVERITIES", "string", '"CRITICAL,HIGH"',
-                  "Comma-separated severities to ingest (CRITICAL, HIGH, MEDIUM, LOW). Empty = all."),
-        new_input("SLIM_COLUMNS", "boolean", "true",
-                  "Empty long text columns (reference URLs, descriptions, remediation text) to keep the upload small."),
-        new_input("MAX_UPLOAD_MB", "number", "8",
-                  "Stop with an error instead of uploading a converted report larger than this."),
-    ]
+    # No extra inputs: Concert dropped variables carrying meta.description on
+    # import, and a function block referencing an unregistered $variable fails
+    # with "Cannot read properties of undefined (reading 'i')". The settings
+    # are constants at the top of Function_1 instead.
     meta = flow.setdefault("meta", {})
     meta["version"] = 5
     meta.setdefault("updatedByUsername", "concert-demo-kit")
