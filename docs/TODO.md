@@ -1,12 +1,31 @@
 # To do
 
 ## Demo build
-- [ ] Run the patched Inspector ingestion (`Fetch_Scan_files_from_AWS_Inspector_csvfix`) and confirm the findings appear under Protect → Host CVE findings (baseline before: 15 / 28 / 5 / 0 from the sample host only)
+- [x] Get Inspector findings into Protect: works as ConcertDef, Scan source Others, environment `aws-sandbox-us-east-1` (manual upload, setup step 3b)
+- [ ] Automate it: a workflow that converts the report to ConcertDef in JS and uploads it as `others` into the environment. Need the API's metadata key for the environment.
 - [ ] Rehearse Demo 2 with `scripts/demo2.sh` (PR, HCP Terraform check on the PR, merge, replace)
 - [ ] Generate and import the Demo 2 Concert workflow
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
 
-## Bug report for the IBM Concert team: Inspector CSV ingestion
+## Bug report for the Concert team: Inspector ingestion
+
+**Headline (confirmed 3 Dec 2026):** on Concert 3.1.0, scans uploaded by
+*Fetch Scan files from AWS Inspector* (`data_type: vm_scan`,
+`metadata: {"scanner_name":"aws_inspector"}`) are accepted ("Processing
+completed successfully") but create **no host findings**. This happens with
+JSON (22 MB) and with CSV (30 MB, then a correct 1.3 MB file). The UI's upload
+form offers Nessus, Qualys, Microsoft Defender for Cloud and Others, but not AWS
+Inspector, and requires an **environment**, which the template never sends.
+The same findings converted to **ConcertDef** and uploaded as **Others** to an
+environment appear immediately: 1,382 rows, 290 CVEs, both hosts.
+
+**Also:** the *Define an Environment* blocks (Concert v2 and v3) document a body
+`{name, type: "ibmcloud", region, purpose, ...}`, but the API rejects any
+`type` other than `environment` ("expected type 'environment' with a name") and
+rejects undocumented fields ("unknown field bom-ref"). The UI's *Define
+environment* worked.
+
+The template's other defects, which matter once `aws_inspector` is supported:
 Write it up once the patched workflow is confirmed working in Concert, so it
 includes a confirmed before/after. Evidence gathered so far:
 

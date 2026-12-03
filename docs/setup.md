@@ -159,83 +159,57 @@ EC2 instance*, SSM can't reach them yet: give it 10–15 minutes after the
 profile is attached. If you picked an AMI that's only a few months old,
 there may be few findings; an older AL2023 release gives a better story.
 
-**2. Import the AWS integration into Concert Workflows.** It isn't in your
-integrations list. On Concert Workflows 3.1.0, use the `.ssi.zip` package
-from [automation-library.ibm.com/integrations/AWS](https://automation-library.ibm.com/integrations/AWS)
-(PLI packages need 3.2.0+), then Integrations → **Import**.
+**What works (confirmed):** Concert 3.1.0 doesn't process `aws_inspector`
+scan uploads (the type IBM's *Fetch Scan files from AWS Inspector* template
+uses). It accepts them, says *Processing completed*, and creates nothing, and
+its upload form doesn't offer AWS Inspector as a source. What does work is
+Concert's own **ConcertDef** VM-scan format, uploaded with **Scan source =
+Others** into an **environment**. Until there's an automated workflow for
+that, do it by hand. It takes about 5 minutes per rehearsal.
 
-**3. Create the AWS authentication.** Authentications → Create → Service
-**Amazon Web Services**. Use the access key ID and secret from
-`scripts/bootstrap-outputs.sh` (step 3.8). Leave Session Token empty, and test it.
+**2. Create the environment (once).** Protect → **Environment inventory** →
+**Define environment → From resources**:
+- Name: `aws-sandbox-us-east-1`
+- Description: `Concert and HCP Terraform demo sandbox, AWS us-east-1`
+- Purpose: e.g. Development
 
-**4. Import the ingestion workflow, fixed.** Use a patched copy of IBM's
-*Fetch Scan files from AWS Inspector* (v3.1.0, matching your Concert version),
-not the original. Build it with:
+**3. Export the Inspector report** for the demo instances. With the AWS CLI,
+using the bucket and key from `scripts/bootstrap-outputs.sh`:
 
 ```bash
-python3 concert/workflows/patch_inspector_template.py
+aws inspector2 create-findings-report --region us-east-1 --report-format CSV --filter-criteria '{"resourceTags":[{"comparison":"EQUALS","key":"tfc_workspace","value":"concert-demo-app"}]}' --s3-destination bucketName=<BUCKET_NAME>,keyPrefix=reports,kmsKeyArn=<KMS_KEY_ARN>
 ```
 
-Then import `concert/workflows/Fetch_Scan_files_from_AWS_Inspector_csvfix.zip`.
-The original splits Inspector's CSV on every comma, but quoted fields such as
-**Resource Tags** contain commas, and ours always do (the default tags). That
-shifts every later column. Concert accepts the upload but gets findings with no
-CVE, package or resource type, so **nothing shows up in Protect**. The patched
-copy parses CSV properly, filters the report to `tfc_workspace =
-concert-demo-app`, and defaults to CSV. (The original's JSON path didn't
-produce host findings either.)
+That prints a `reportId`. After about a minute (check with `aws inspector2
+get-findings-report-status --report-id <reportId>`), download it:
 
-**5. Run it** with the *Inspector workflow inputs* from `scripts/bootstrap-outputs.sh`:
-
-| Input | Value |
-|---|---|
-| `awsAuth` | the AWS authentication's authKey |
-| `aws_region` | e.g. `us-east-1` |
-| `BUCKET_NAME` | `inspector_workflow_inputs.BUCKET_NAME` |
-| `BUCKET_ARN` | **the KMS key ARN** (`inspector_workflow_inputs.BUCKET_ARN`). The template passes this input to Inspector as `kmsKeyArn`, whatever its name says. |
-| `keyPrefix` | `reports` |
-| `REPORT_FORMAT` | `CSV` (the default in the patched copy) |
-The patched copy also has three settings, as constants at the top of its
-**Function_1** block (edit them there): `SEVERITIES = "CRITICAL,HIGH"` (`""`
-ingests everything), `SLIM_COLUMNS = true` (empties long text columns) and
-`MAX_UPLOAD_MB = 8` (stops with an error rather than uploading more).
-
-Why: an Inspector report for a months-old image is large. The
-demo's was 14 MB with 3,116 findings, and splitting multi-package findings
-doubles it. Concert accepted a 30 MB upload as *Processing completed* but
-created **no findings**. With the defaults, the demo's report becomes 1.3 MB:
-1,402 rows covering 293 HIGH CVEs.
-| `is_s3_regional_endpoint` | `true` |
-
-**Already done in the patched copy: export only the demo instances.** IBM's
-template asks Inspector for every finding in the account (`"filterCriteria":
-{}`), so other instances in the sandbox would show up in Concert Protect too.
-The patch sets `filterCriteria` in its report blocks to:
-
-```json
-"filterCriteria": {
-    "resourceTags": [
-        { "comparison": "EQUALS", "key": "tfc_workspace", "value": "concert-demo-app" }
-    ]
-}
+```bash
+aws s3 cp s3://<BUCKET_NAME>/reports/<reportId>.csv inspector-report.csv
 ```
 
-Every demo resource carries that tag (the provider's `default_tags`), so the
-report contains just the two app instances.
+**4. Convert it to ConcertDef** (by default HIGH and CRITICAL only; `--severities ""` keeps everything):
 
-The workflow asks Inspector for a findings report, waits for it in S3, and
-uploads it to Concert as a VM scan. The upload block in the template has no
-auth input, so it uses Concert Workflows' own connection to Concert. If that
-step fails with an auth error, set its `authKey` to your IBM Concert API Key
-authentication.
+```bash
+scripts/inspector_to_concertdef.py inspector-report.csv concertdef.csv
+```
 
-**6. Check Concert Protect** (**Vulnerability → Host CVE findings**, not the
-Application tab, because the template uploads a VM scan). Protect's **Event log**
-shows the upload as *VM scan (Ingestion)* within a minute, but the findings
-appear only after the next findings sync jobs, which can take up to a couple
-of hours. The instances' CVEs should appear, with the
-instances tagged `tfc_workspace = concert-demo-app`. Note the CVE you want to
-lead with on stage.
+The demo report gives 1,382 rows covering 290 CVEs on both instances, about 230 KB.
+
+**5. Upload it.** Protect → Vulnerability → **Upload vulnerability scan**:
+- *Virtual machine*
+- Scan source **Others**
+- environment `aws-sandbox-us-east-1`
+- the file `concertdef.csv`
+
+**6. Check.** The findings appear straight away under **Host CVE findings**,
+listed by the instances' private IPs (`Found in`). Concert ranks most of them
+as *Deprioritized*: it scores by exploitability context (EPSS), not CVSS alone.
+That's a good talking point; filter by CVE or package rather than by priority.
+
+(For reference: `concert/workflows/patch_inspector_template.py` builds a fixed
+copy of the *Fetch Scan files from AWS Inspector* template. Its CSV handling
+and size fixes work, but the upload it makes is the `aws_inspector` type, which
+Concert 3.1.0 ignores. It's kept for the bug report.)
 
 ## 4. Test every call with curl (the scripts)
 
