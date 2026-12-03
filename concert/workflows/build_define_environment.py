@@ -7,8 +7,9 @@ Concert's "Upload vulnerability scan" needs an environment, and a new instance
 has none. Uses IBM -> Concert v2 -> Environment Definitions -> Define an
 Environment (POST /core/api/v1/environments) with the IBM Concert API Key
 authentication. The block documents {"name", "type": "<cloud>", "region", ...},
-but Concert 3.1.0 rejects that: it reads the body as a ConcertDef component and
-needs "type": "environment" and a "bom-ref".
+but Concert 3.1.0 rejects any "type" other than "environment" ("expected type
+'environment' with a name"), and rejects fields outside the documented list
+("unknown field \"bom-ref\"").
 """
 import json, os, sys, time, zipfile
 
@@ -29,7 +30,7 @@ blocks = [
     {"action": "system/IBM/Concert v2/Environment Definitions/Define an Environment", "name": "DefineEnvironment",
      "inputs": [
          {"name": "authKey", "value": "$concert_auth"},
-         {"name": "Body", "value": '{\n    "bom-ref": "environment:" + $environment_name,\n    "type": "environment",\n'
+         {"name": "Body", "value": '{\n    "type": "environment",\n'
                                    '    "name": $environment_name,\n'
                                    '    "description": "Concert and HCP Terraform demo sandbox, AWS us-east-1",\n'
                                    '    "tags": [ { "name": "concert-demo" } ]\n}'},
