@@ -8,3 +8,5 @@ bootstrap/terraform.tfvars
 # built locally from IBM's template by concert/workflows/patch_inspector_template.py
 concert/workflows/Fetch_Scan_files_from_AWS_Inspector_csvfix.zip
 concert/workflows/Ingest_Inspector_Findings_to_Concert.zip
+__pycache__/
+*.pyc
