@@ -159,6 +159,20 @@ EC2 instance*, SSM can't reach them yet: give it 10–15 minutes after the
 profile is attached. If you picked an AMI that's only a few months old,
 there may be few findings; an older AL2023 release gives a better story.
 
+**Automated (recommended):** after creating the environment (step 2 below), build and import the
+ingestion workflow:
+
+```bash
+python3 concert/workflows/build_inspector_ingest.py
+```
+
+Import `concert/workflows/Ingest_Inspector_Findings_to_Concert.zip` and run it with `awsAuth`,
+`aws_region` (`us-east-1`), `BUCKET_NAME`, `BUCKET_ARN` (**the KMS key ARN**) and
+`environment_name` (`aws-sandbox-us-east-1`). It exports the report, converts it to ConcertDef
+(CRITICAL/HIGH by default) and uploads it exactly as the UI does:
+`metadata {"scanner_name":"others","environment_name":...}`. Steps 3–5 below are the same thing done by
+hand, which is useful as a fallback.
+
 **What works (confirmed):** Concert 3.1.0 doesn't process `aws_inspector`
 scan uploads (the type IBM's *Fetch Scan files from AWS Inspector* template
 uses). It accepts them, says *Processing completed*, and creates nothing, and

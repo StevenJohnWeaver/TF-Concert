@@ -2,7 +2,7 @@
 
 ## Demo build
 - [x] Get Inspector findings into Protect: works as ConcertDef, Scan source Others, environment `aws-sandbox-us-east-1` (manual upload, setup step 3b)
-- [ ] Automate it: a workflow that converts the report to ConcertDef in JS and uploads it as `others` into the environment. Need the API's metadata key for the environment.
+- [ ] Automate it: `Ingest_Inspector_Findings_to_Concert` (build_inspector_ingest.py) converts to ConcertDef in JS and uploads with `{"scanner_name":"others","environment_name":...}` (the UI's own metadata, captured from the browser). Run it in Concert to confirm.
 - [ ] Rehearse Demo 2 with `scripts/demo2.sh` (PR, HCP Terraform check on the PR, merge, replace)
 - [ ] Generate and import the Demo 2 Concert workflow
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
