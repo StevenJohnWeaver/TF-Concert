@@ -41,6 +41,12 @@ if [[ -n "${GITHUB_TOKEN:-}" && -n "$REPO" ]]; then
 	[[ $(jq -r '.permissions.push // false' <<<"${R:-null}") == true ]] && ok "token can push to $REPO" || bad "token cannot push to $REPO"
 	OPEN=$(gh_api GET "/repos/$REPO/pulls?state=open&per_page=50" | jq '[.[] | select(.head.ref | startswith("concert/"))] | length')
 	[[ "$OPEN" == 0 ]] && ok "no open concert/* PRs" || warn "$OPEN open concert/* PR(s) from earlier runs: close them"
+	BRANCHES=$(gh_api GET "/repos/$REPO/git/matching-refs/heads/concert/" | jq -r '.[].ref | sub("^refs/heads/"; "")')
+	if [[ -z "$BRANCHES" ]]; then
+		ok "no leftover concert/* branches"
+	else
+		warn "leftover branch(es) from earlier runs: $(echo $BRANCHES). demo2.sh fails if it reuses one; delete them or use a new finding ID"
+	fi
 else
 	warn "GITHUB_TOKEN not set: skipping (Demo 2 needs it)"
 fi

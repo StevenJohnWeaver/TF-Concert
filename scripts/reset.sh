@@ -41,6 +41,11 @@ if [[ -n "$REVERT_AMI" ]]; then
 	WORKDIR=$(jq -r '.attributes["working-directory"] // ""' <<<"$WS")
 	TFVARS="${WORKDIR:+$WORKDIR/}terraform.tfvars"
 
+	step "Delete leftover concert/* branches"
+	for ref in $(gh_api GET "/repos/$REPO/git/matching-refs/heads/concert/" | jq -r '.[].ref'); do
+		gh_api DELETE "/repos/$REPO/git/$ref" >/dev/null && ok "deleted ${ref#refs/heads/}"
+	done
+
 	step "Close leftover concert/* PRs"
 	for n in $(gh_api GET "/repos/$REPO/pulls?state=open&per_page=50" | jq -r '.[] | select(.head.ref | startswith("concert/")) | .number'); do
 		gh_api PATCH "/repos/$REPO/pulls/$n" '{"state":"closed"}' >/dev/null && ok "closed #$n"

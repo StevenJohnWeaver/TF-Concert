@@ -244,6 +244,9 @@ class H(BaseHTTPRequestHandler):
             ok = ami in APPROVED_AMIS
             S["statuses"][head] = {"state": "success" if ok else "failure", "polls": 0}
             return self.send(201, {"number": n, "html_url": f"https://github.com/{REPO}/pull/{n}", "head": {"sha": head}})
+        if p.startswith(g + "/git/matching-refs/heads/"):
+            prefix = p[len(g + "/git/matching-refs/heads/"):]
+            return self.send(200, [{"ref": "refs/heads/" + b} for b in S["refs"] if b.startswith(prefix)])
         if p == g + "/pulls" and m == "GET":
             return self.send(200, [{"number": n, "head": {"ref": v["head"]}} for n, v in S["pulls"].items() if v["state"] == "open"])
         if p.startswith(g + "/commits/") and p.endswith("/status"):
