@@ -32,6 +32,9 @@ includes a confirmed before/after. Evidence gathered so far:
 - **Also:** with `REPORT_FORMAT = JSON` (the default), the raw report (22 MB)
   is uploaded unchanged, the event shows *Processing completed successfully*,
   and no host findings are created either.
+- **Note for a fix:** a character-by-character parser is too slow for
+  Concert's function sandbox ("Script execution timed out" on an 84 KB report).
+  The working fix scans one field per iteration with a sticky regex.
 - **Fix:** RFC 4180-compliant `csv_to_rows` (quoted fields with commas, `""`
   escapes and newlines) and a `rows_to_csv` that quotes fields when needed.
   See `concert/workflows/patch_inspector_template.py`. On the same report the

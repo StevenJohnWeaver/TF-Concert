@@ -28,30 +28,24 @@ SRC = ("https://raw.githubusercontent.com/IBM/Concert/refs/tags/v3.1.0/"
 NAME = "Fetch_Scan_files_from_AWS_Inspector_csvfix"
 
 FIXED_HELPERS = r'''function csv_to_rows(csv) {
-    // RFC 4180 parser: quoted fields may contain commas, quotes ("") and newlines.
-    let records = [], record = [], field = "", inQuotes = false;
-    for (let i = 0; i < csv.length; i++) {
-        let c = csv[i];
-        if (inQuotes) {
-            if (c === '"') {
-                if (csv[i + 1] === '"') { field += '"'; i++; }
-                else { inQuotes = false; }
-            } else {
-                field += c;
-            }
-        } else if (c === '"') {
-            inQuotes = true;
-        } else if (c === ',') {
-            record.push(field); field = "";
-        } else if (c === '\n' || c === '\r') {
-            if (c === '\r' && csv[i + 1] === '\n') i++;
-            record.push(field); field = "";
-            records.push(record); record = [];
-        } else {
-            field += c;
+    // CSV parser for Inspector reports. Quoted fields may contain commas, ""
+    // escapes and newlines (RFC 4180); stray quotes are kept as text instead
+    // of failing. A sticky regex consumes a whole field per iteration, so the
+    // loop runs once per field rather than once per character (Concert's
+    // script sandbox times out on character-by-character loops).
+    let fieldRe = /((?:"(?:[^"]|"")*"|[^",\r\n]+|")*)(,|\r\n|\n|\r|$)/y;
+    let quotedRe = /"((?:[^"]|"")*)"/g;
+    let records = [], record = [], m;
+    fieldRe.lastIndex = 0;
+    while ((m = fieldRe.exec(csv)) !== null) {
+        let raw = m[1];
+        record.push(raw.indexOf('"') < 0 ? raw : raw.replace(quotedRe, (_, q) => q.replace(/""/g, '"')));
+        if (m[2] !== ",") {
+            records.push(record);
+            record = [];
+            if (m[2] === "") break;
         }
     }
-    if (field !== "" || record.length) { record.push(field); records.push(record); }
 
     let header = records[0] || [];
     let rows = [];
@@ -67,16 +61,17 @@ FIXED_HELPERS = r'''function csv_to_rows(csv) {
 
 function rows_to_csv(rows) {
     if (rows.length === 0) return "";
+    let needsQuote = /[",\r\n]/;
     let quote = v => {
         let s = v === null || v === undefined ? "" : String(v);
-        return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        return needsQuote.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     let header = Object.keys(rows[0]);
-    let out = header.map(quote).join(",") + "\n";
+    let lines = [header.map(quote).join(",")];
     for (let i = 0; i < rows.length; i++) {
-        out += header.map(h => quote(rows[i][h])).join(",") + "\n";
+        lines.push(header.map(h => quote(rows[i][h])).join(","));
     }
-    return out;
+    return lines.join("\n") + "\n";
 }
 '''
 
