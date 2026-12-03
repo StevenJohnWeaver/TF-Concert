@@ -35,6 +35,16 @@ includes a confirmed before/after. Evidence gathered so far:
 - **Note for a fix:** a character-by-character parser is too slow for
   Concert's function sandbox ("Script execution timed out" on an 84 KB report).
   The working fix scans one field per iteration with a sticky regex.
+- **Size:** a full report for an older AMI is large (demo: 14.5 MB, 3,116
+  findings). `clean_aws_inspector` writes one row per package, which makes it
+  30.4 MB (6,986 rows), mostly *Reference Urls* (16.8 MB) and *Description*
+  (5.1 MB) copied into every row. Concert accepted the 30 MB upload as
+  *Processing completed successfully* (15 s) and created no findings; the UI
+  can't download the stored file (10 MB limit). The JSON upload (22 MB)
+  behaved the same. Slimmed to 1.3 MB (CRITICAL/HIGH, long text columns
+  emptied): **result to be confirmed**.
+- **Also:** `clean_aws_inspector` leaves a leading space on split package
+  names (`" kbd-misc"`).
 - **Fix:** RFC 4180-compliant `csv_to_rows` (quoted fields with commas, `""`
   escapes and newlines) and a `rows_to_csv` that quotes fields when needed.
   See `concert/workflows/patch_inspector_template.py`. On the same report the

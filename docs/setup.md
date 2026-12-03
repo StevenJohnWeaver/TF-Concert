@@ -195,6 +195,15 @@ produce host findings either.)
 | `BUCKET_ARN` | **the KMS key ARN** (`inspector_workflow_inputs.BUCKET_ARN`). The template passes this input to Inspector as `kmsKeyArn`, whatever its name says. |
 | `keyPrefix` | `reports` |
 | `REPORT_FORMAT` | `CSV` (the default in the patched copy) |
+| `SEVERITIES` | `CRITICAL,HIGH` (default). Leave empty to ingest everything |
+| `SLIM_COLUMNS` | `true` (default): empties long text columns to keep the upload small |
+| `MAX_UPLOAD_MB` | `8` (default): stops with an error rather than uploading more |
+
+Why the last three: an Inspector report for a months-old image is large. The
+demo's was 14 MB with 3,116 findings, and splitting multi-package findings
+doubles it. Concert accepted a 30 MB upload as *Processing completed* but
+created **no findings**. With the defaults, the demo's report becomes 1.3 MB:
+1,402 rows covering 293 HIGH CVEs.
 | `is_s3_regional_endpoint` | `true` |
 
 **Already done in the patched copy: export only the demo instances.** IBM's
