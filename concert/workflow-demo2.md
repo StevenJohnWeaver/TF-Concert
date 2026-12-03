@@ -72,7 +72,7 @@ From the action (IBM's templates read them from
 | 6 | `CommitFix` | Github → Repos → **Create Or Update File Contents** | message, encoded content, `sha` from step 4, `branch` |
 | 7 | `CreatePr` | Github → Pulls → **Create** | title and body carry the finding ID and link; keep `result.number`, `result.html_url`, `result.head.sha` |
 | 7b | `SendPrToConcert` | IBM → Concert v2 → Action Insights → **Update Existing Action** | add the PR URL to the action's `history` so it shows in Concert straight away |
-| 8 | `GetStatus` (loop) | Github → Repos → **Get Combined Status For Ref** | ref = PR head SHA; the status whose `context` ends with `/{org}/{workspace}`; until `success`, `failure` or `error` |
+| 8 | `GetStatus` (loop) | Github → Repos → **Get Combined Status For Ref** | ref = PR head SHA. Take the status whose `context` ends with `/{org}/{workspace}`, or else HCP Terraform's **aggregated** one, `Terraform Cloud/{org}/repo-id-…`. That's what this kit gets, because two workspaces share the repo. Loop until `success`, `failure` or `error`. (Some setups report a check run instead: Github → Checks → **List For Ref**, same naming.) |
 | 9 | branch | If / else | `failure`/`error` → step 13 with `failed` and the reason "HCP Terraform policy check failed on PR" |
 | 10 | `GetPr` (loop) | Github → Pulls → **Get** | until `merged == true` (stop if `state == closed`); keep `merge_commit_sha` |
 | 11 | `FindRun` (loop) | Terraform → Runs → **List Runs in a Workspace** | set the **`search[commit]`** input to `merge_commit_sha`; `result.data[0].id` |

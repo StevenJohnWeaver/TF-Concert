@@ -102,18 +102,42 @@ HEAD_SHA=$(jq -r '.head.sha' <<<"$PR")
 ok "PR #$PR_NUM  $PR_URL"
 
 step "5. Wait for HCP Terraform's speculative plan + policy check on the PR"
-# HCP Terraform posts a commit status whose context ends in /<org>/<workspace>.
+# HCP Terraform reports on the PR head commit as a commit status (or a check
+# run), named either
+#   Terraform Cloud/<org>/<workspace>      (one workspace on the repo), or
+#   Terraform Cloud/<org>/repo-id-<id>     (aggregated: several workspaces on
+#                                           the repo, as in this kit)
+# Prefer the workspace's own; otherwise take HCP Terraform's aggregated one.
 last=""
+deadline=$((SECONDS + 1800))
 while :; do
-	ST=$(SHOW_CALLS=0 gh_api GET "/repos/$REPO/commits/$HEAD_SHA/status" |
-		jq -c --arg suffix "/$TFC_ORG/$TFC_WORKSPACE" \
-			'[.statuses[] | select(.context | endswith($suffix))][0] // {}')
+	ST=$(SHOW_CALLS=0 gh_api GET "/repos/$REPO/commits/$HEAD_SHA/check-runs" |
+		jq -c --arg suffix "/$TFC_ORG/$TFC_WORKSPACE" --arg org "$TFC_ORG" '
+			([.check_runs[]? | select(.name | endswith($suffix))][0] //
+			 [.check_runs[]? | select(.name | test("^(Terraform Cloud|HCP Terraform)/" + $org + "/repo-id-"))][0])
+			| if . == null then empty else {
+				state: (if .status != "completed" then "pending"
+				        elif .conclusion == "success" or .conclusion == "neutral" then "success"
+				        else "failure" end),
+				description: (.output.title // .output.summary // .conclusion // .status // ""),
+				target_url: (.details_url // .html_url // "")
+			} end')
+	if [[ -z "$ST" ]]; then
+		ST=$(SHOW_CALLS=0 gh_api GET "/repos/$REPO/commits/$HEAD_SHA/status" |
+			jq -c --arg suffix "/$TFC_ORG/$TFC_WORKSPACE" --arg org "$TFC_ORG" \
+				'[.statuses[] | select(.context | endswith($suffix))][0] //
+				 [.statuses[] | select(.context | test("^(Terraform Cloud|HCP Terraform)/" + $org + "/repo-id-"))][0] // {}')
+	fi
 	state=$(jq -r '.state // "waiting"' <<<"$ST")
+	[[ "$state" == error ]] && state=failure
 	if [[ "$state" != "$last" ]]; then
 		info "check: $state $(jq -r '.description // ""' <<<"$ST")"
 		last="$state"
 	fi
-	[[ "$state" == success || "$state" == failure || "$state" == error ]] && break
+	[[ "$state" == success || "$state" == failure ]] && break
+	if ((SECONDS > deadline)); then
+		die "No HCP Terraform check on the PR after 30 minutes. Is the workspace VCS-connected and are speculative plans on?"
+	fi
 	sleep "$POLL_SECONDS"
 done
 info "$(jq -r '.target_url // ""' <<<"$ST")"

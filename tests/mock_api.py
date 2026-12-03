@@ -249,6 +249,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [{"ref": "refs/heads/" + b} for b in S["refs"] if b.startswith(prefix)])
         if p == g + "/pulls" and m == "GET":
             return self.send(200, [{"number": n, "head": {"ref": v["head"]}} for n, v in S["pulls"].items() if v["state"] == "open"])
+        if p.startswith(g + "/commits/") and p.endswith("/check-runs"):
+            sha = parts[-2]
+            return self.send(200, {"total_count": 0, "check_runs": []})  # real HCP Terraform posts a status here
+            st = S["statuses"].get(sha)
+            name = f"Terraform Cloud/{ORG}/{WS}"
+            if st["polls"] < 3:
+                return self.send(200, {"total_count": 1, "check_runs": [{"name": name, "status": "in_progress", "conclusion": None, "output": {"title": "Plan running"}}]})
+            return self.send(200, {"total_count": 1, "check_runs": [{"name": name, "status": "completed",
+                "conclusion": "success" if st["state"] == "success" else "failure",
+                "output": {"title": "Plan: 2 to add, 0 to change, 2 to destroy" if st["state"] == "success" else "Policy check hard failed"},
+                "details_url": f"https://app.terraform.io/app/{ORG}/workspaces/{WS}/runs/run-spec"}]})
         if p.startswith(g + "/commits/") and p.endswith("/status"):
             sha = parts[-2]
             st = S["statuses"].get(sha)
@@ -256,8 +267,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"statuses": []})
             st["polls"] += 1
             if st["polls"] < 3:
-                return self.send(200, {"statuses": [{"context": f"Terraform Cloud/{ORG}/{WS}", "state": "pending", "description": "Plan running"}]})
-            return self.send(200, {"statuses": [{"context": f"Terraform Cloud/{ORG}/{WS}", "state": st["state"],
+                return self.send(200, {"statuses": [{"context": f"Terraform Cloud/{ORG}/repo-id-mock1234", "state": "pending", "description": "Plan running"}]})
+            return self.send(200, {"statuses": [{"context": f"Terraform Cloud/{ORG}/repo-id-mock1234", "state": st["state"],
                                                  "description": "Plan: 2 to add, 0 to change, 2 to destroy" if st["state"] == "success" else "Policy check hard failed",
                                                  "target_url": f"https://app.terraform.io/app/{ORG}/workspaces/{WS}/runs/run-spec"}]})
         if p.startswith(g + "/pulls/") and p.endswith("/merge") and m == "PUT":
