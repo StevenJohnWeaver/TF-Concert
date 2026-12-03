@@ -2,10 +2,12 @@
 
 ## Demo build
 - [x] Get Inspector findings into Protect: works as ConcertDef, Scan source Others, environment `aws-sandbox-us-east-1` (manual upload, setup step 3b)
-- [ ] Automate it: `Ingest_Inspector_Findings_to_Concert` (build_inspector_ingest.py) converts to ConcertDef in JS and uploads with `{"scanner_name":"others","environment_name":...}` (the UI's own metadata, captured from the browser). Run it in Concert to confirm.
+- [x] Automate it: `Ingest_Inspector_Findings_to_Concert` (build_inspector_ingest.py) — confirmed 3 Dec 2026: one run exports, converts and uploads 1,382 rows / 290 CVEs, identical to the manual upload
 - [ ] Rehearse Demo 2 with `scripts/demo2.sh` (PR, HCP Terraform check on the PR, merge, replace)
 - [ ] Generate and import the Demo 2 Concert workflow
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
+
+- [ ] Write up the bug report below (ready: confirmed before/after)
 
 ## Bug report for the Concert team: Inspector ingestion
 
