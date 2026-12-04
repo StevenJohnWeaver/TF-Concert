@@ -23,8 +23,7 @@ create_oidc_provider = false
 # Demo 2 replaces it. To rebuild on the vulnerable image (full reset, see
 # docs/runbook.md), add it back here temporarily.
 approved_amis = [
-  "ami-02771ddfb8e749b97", # patched:    al2023-ami-2023.12.20261127.0-kernel-6.1
-  "ami-0152204c1a187337c", # vulnerable: al2023-ami-2023.12.20260608.0-kernel-6.1  <- TEMPORARY, for a full reset; remove after the stack is rebuilt
+  "ami-02771ddfb8e749b97", # patched: al2023-ami-2023.12.20261127.0-kernel-6.1
 ]
 
 # Amazon Inspector for Demo 2's finding (inspector.tf). Set
