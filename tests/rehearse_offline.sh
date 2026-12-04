@@ -42,6 +42,24 @@ if command -v node >/dev/null; then
 	wf blocked_by_policy "Concert workflow Demo 1: m5.2xlarge blocked" variable_value=m5.2xlarge
 	wf applied "Concert workflow Demo 1: t3.medium applied via API" variable_value=t3.medium apply_via=api
 	wf no_changes "Concert workflow Demo 1: same value again, no changes" variable_value=t3.medium
+
+	# Demo 2 workflow, on a fresh mock (the script run above already patched the AMI)
+	python3 tests/mock_api.py $((PORT + 1)) &
+	MOCK2=$!
+	sleep 1
+	wf2() { # expected_outcome description inputs...
+		local want="$1" desc="$2"
+		shift 2
+		local got
+		got=$(node tests/run_workflow.mjs concert/workflows/Concert_HCP_Terraform_Demo2.json "http://127.0.0.1:$((PORT + 1))" \
+			tfc_auth=mock git_auth=mock org="$TFC_ORG" poll_seconds=0 merge_mode=api apply_via=api "$@" 2>&1 | jq -r '.outputs.outcome // .error')
+		if [[ "$got" == "$want" ]]; then results+=("PASS  $desc ($got)"); else results+=("FAIL  $desc (got: $got, wanted $want)"); fi
+	}
+	wf2 pr_check_failed "Concert workflow Demo 2: unapproved AMI fails the PR check" new_ami=ami-typo finding_id=CVE-TEST-1 action_id=101 concert_auth=mock
+	wf2 remediated "Concert workflow Demo 2: patched AMI remediated" new_ami=ami-patched finding_id=CVE-TEST-2 action_id=102 concert_auth=mock
+	statuses=$(curl -s "http://127.0.0.1:$((PORT + 1))/debug/actions" | jq -r '[.[] | "\(.action_id):\(.status)"] | join(",")')
+	if [[ "$statuses" == "101:in_progress,101:failed,102:in_progress,102:success" ]]; then results+=("PASS  Concert workflow Demo 2: action status updates ($statuses)"); else results+=("FAIL  Concert workflow Demo 2: action status updates (got: $statuses)"); fi
+	kill $MOCK2 2>/dev/null
 else
 	results+=("SKIP  Concert workflow checks (node not installed)")
 fi

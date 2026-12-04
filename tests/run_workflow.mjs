@@ -22,6 +22,7 @@ const TF_ENDPOINTS = {
   "Runs/Get Run Details": ["GET", "/api/v2/runs/{run_id}"],
   "Runs/Apply a Run": ["POST", "/api/v2/runs/{run_id}/actions/apply"],
   "Runs/Discard a Run": ["POST", "/api/v2/runs/{run_id}/actions/discard"],
+  "Runs/List Runs in a Workspace": ["GET", "/api/v2/workspaces/{workspace_id}/runs"],
 };
 
 const G = {};
@@ -54,22 +55,52 @@ for (const p of pairs) {
 const trace = [];
 let steps = 0;
 
+// GitHub blocks (mock serves them under /gh) and Concert Action Insights.
+const GH_ENDPOINTS = {
+  "Repos/Get Branch": ["GET", "/gh/repos/{owner}/{repo}/branches/{branch}"],
+  "Git/Create Ref": ["POST", "/gh/repos/{owner}/{repo}/git/refs"],
+  "Repos/Get Content": ["GET", "/gh/repos/{owner}/{repo}/contents/{path}", ["ref"]],
+  "Repos/Create Or Update File Contents": ["PUT", "/gh/repos/{owner}/{repo}/contents/{path}"],
+  "Pulls/Create": ["POST", "/gh/repos/{owner}/{repo}/pulls"],
+  "Repos/Get Combined Status For Ref": ["GET", "/gh/repos/{owner}/{repo}/commits/{ref}/status"],
+  "Pulls/Get": ["GET", "/gh/repos/{owner}/{repo}/pulls/{pull_number}"],
+  "Pulls/Merge": ["PUT", "/gh/repos/{owner}/{repo}/pulls/{pull_number}/merge"],
+};
+const IBM_ENDPOINTS = {
+  "Concert v2/Action Insights/Update Existing Action": ["PATCH", "/ingestion/api/v1/actions"],
+};
+
 async function action(b) {
   const inputs = {};
   for (const i of b.inputs || []) inputs[i.name] = evalExpr(i.value);
   if (b.action === "system/Common/Sleep") return null;
-  const m = b.action.match(/^system\/HashiCorp\/Terraform\/(.+)$/);
-  if (!m || !TF_ENDPOINTS[m[1]]) throw new Error(`unsupported action ${b.action}`);
-  const [method, tmpl] = TF_ENDPOINTS[m[1]];
-  const path = tmpl.replace(/\{(\w+)\}/g, (_, k) => {
+  if (b.action === "system/Common/String/Base64 Decode") return Buffer.from(String(inputs.str), "base64").toString("utf8");
+  if (b.action === "system/Common/String/Base64 Encode") return Buffer.from(String(inputs.str), "utf8").toString("base64");
+  let spec, m;
+  if ((m = b.action.match(/^system\/HashiCorp\/Terraform\/(.+)$/))) spec = TF_ENDPOINTS[m[1]];
+  else if ((m = b.action.match(/^system\/Github\/(.+)$/))) spec = GH_ENDPOINTS[m[1]];
+  else if ((m = b.action.match(/^system\/IBM\/(.+)$/))) spec = IBM_ENDPOINTS[m[1]];
+  if (!spec) throw new Error(`unsupported action ${b.action}`);
+  const [method, tmpl, queryKeys = []] = spec;
+  const used = new Set(["authKey", "body", "Body"]);
+  let path = tmpl.replace(/\{(\w+)\}/g, (_, k) => {
+    used.add(k);
     if (inputs[k] === undefined || inputs[k] === "") throw new Error(`${b.name}: missing input ${k}`);
-    return encodeURIComponent(inputs[k]);
+    return k === "path" ? encodeURI(String(inputs[k])) : encodeURIComponent(inputs[k]);
   });
+  // query parameters: explicit ones, and HashiCorp-style "search_commit_" -> search[commit]
+  const q = [];
+  for (const [k, v] of Object.entries(inputs)) {
+    if (used.has(k) || v === undefined || v === "") continue;
+    if (queryKeys.includes(k)) q.push(`${k}=${encodeURI(String(v))}`);
+    else if (k.endsWith("_")) { const s = k.slice(0, -1); const i = s.indexOf("_"); q.push(encodeURIComponent(`${s.slice(0, i)}[${s.slice(i + 1)}]`) + "=" + encodeURIComponent(v)); }
+  }
+  if (q.length) path += "?" + q.join("&");
   if (inputs.authKey === undefined || inputs.authKey === "") throw new Error(`${b.name}: authKey is empty`);
   const res = await fetch(apiBase + path, {
     method,
     headers: { Authorization: "Bearer mock", "Content-Type": "application/vnd.api+json" },
-    body: inputs.body ? JSON.stringify(inputs.body) : undefined,
+    body: (inputs.body || inputs.Body) ? JSON.stringify(inputs.body || inputs.Body) : undefined,
   });
   const text = await res.text();
   trace.push(`${b.name}: ${method} ${path} -> ${res.status}`);

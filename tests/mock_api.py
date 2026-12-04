@@ -137,7 +137,7 @@ class H(BaseHTTPRequestHandler):
     def route(self, m):
         u = urlparse(self.path)
         p, q = u.path, u.query
-        if not p.startswith("/archivist/") and not self.headers.get("Authorization", "").startswith("Bearer "):
+        if not p.startswith(("/archivist/", "/debug/")) and not self.headers.get("Authorization", "").startswith("Bearer "):
             return self.send(401, {"errors": [{"title": "unauthorized"}]})
         # ---------------- HCP Terraform ----------------
         if p == f"/api/v2/organizations/{ORG}/workspaces/concert-demo-bootstrap" and m == "GET":
@@ -215,6 +215,14 @@ class H(BaseHTTPRequestHandler):
         g = f"/gh/repos/{REPO}"
         if p == g and m == "GET":
             return self.send(200, {"default_branch": BRANCH, "permissions": {"push": True}})
+        if p.startswith(g + "/branches/"):
+            return self.send(200, {"name": p.rsplit("/", 1)[1], "commit": {"sha": S["refs"][p.rsplit("/", 1)[1]]}})
+        if p == "/ingestion/api/v1/actions" and m == "PATCH":
+            b = self.body()
+            S.setdefault("actions", []).extend(b.get("actions", []))
+            return self.send(200, {"actions": b.get("actions", [])})
+        if p == "/debug/actions":
+            return self.send(200, S.get("actions", []))
         if p.startswith(g + "/git/ref/heads/"):
             return self.send(200, {"object": {"sha": S["refs"][p.rsplit("/", 1)[1]]}})
         if p == g + "/git/refs" and m == "POST":

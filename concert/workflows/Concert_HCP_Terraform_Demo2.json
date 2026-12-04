@@ -1,0 +1,1302 @@
+{
+  "name": "Concert_HCP_Terraform_Demo2",
+  "platform": "node",
+  "blocks": [
+    {
+      "action": "comment",
+      "value": "Demo 2: Concert turns a Protect finding into a governed fix. Mirrors scripts/demo2.sh in the TF-Concert repo."
+    },
+    {
+      "action": "comment",
+      "value": "1. Find the workspace and the repo it is connected to"
+    },
+    {
+      "action": "system/HashiCorp/Terraform/Workspaces/Show Workspace by Name",
+      "name": "FindWorkspace",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$tfc_auth"
+        },
+        {
+          "name": "organization_name",
+          "value": "$org"
+        },
+        {
+          "name": "name",
+          "value": "$workspace"
+        }
+      ]
+    },
+    {
+      "name": "ReadWorkspace",
+      "function": "const a = $FindWorkspace.result.data.attributes;\n$workspace_id = $FindWorkspace.result.data.id;\nconst vcs = a['vcs-repo'] || {};\nif (!vcs.identifier) { throw new Error('Workspace ' + $workspace + ' is not connected to a VCS repo'); }\n$repo_owner = vcs.identifier.split('/')[0];\n$repo_name = vcs.identifier.split('/')[1];\n$base_branch = vcs.branch || 'main';\n$tfvars_path = (a['working-directory'] ? a['working-directory'].replace(/\\/$/, '') + '/' : '') + 'terraform.tfvars';\nconst stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);\n$branch = 'concert/fix-' + String($finding_id).replace(/[^A-Za-z0-9._-]/g, '-') + '-' + stamp;"
+    },
+    {
+      "action": "comment",
+      "value": "2. Branch from the tracked branch"
+    },
+    {
+      "action": "system/Github/Repos/Get Branch",
+      "name": "GetBaseBranch",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "branch",
+          "value": "$base_branch"
+        }
+      ]
+    },
+    {
+      "action": "system/Github/Git/Create Ref",
+      "name": "CreateBranch",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "Body",
+          "value": "{ \"ref\": \"refs/heads/\" + $branch, \"sha\": $GetBaseBranch.result.commit.sha }"
+        }
+      ]
+    },
+    {
+      "action": "comment",
+      "value": "3. Change ami_id in terraform.tfvars and commit it to the branch"
+    },
+    {
+      "action": "system/Github/Repos/Get Content",
+      "name": "GetTfvars",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "path",
+          "value": "$tfvars_path"
+        },
+        {
+          "name": "ref",
+          "value": "$branch"
+        }
+      ]
+    },
+    {
+      "action": "system/Common/String/Base64 Decode",
+      "name": "DecodeTfvars",
+      "inputs": [
+        {
+          "name": "str",
+          "value": "$GetTfvars.result.content.replace(/\\n/g, '')"
+        }
+      ]
+    },
+    {
+      "name": "EditTfvars",
+      "function": "const text = $DecodeTfvars.result;\nconst re = /^(\\s*ami_id\\s*=\\s*)\"([^\"]*)\"/m;\nconst m = text.match(re);\nif (!m) { throw new Error('No ami_id = \"...\" line in ' + $tfvars_path); }\n$old_ami = m[2];\nif ($old_ami === $new_ami) { throw new Error($tfvars_path + ' already uses ' + $new_ami); }\n$new_tfvars = text.replace(re, '$1\"' + $new_ami + '\"');\n$commit_message = 'Remediate ' + $finding_id + ': move app instances from ' + $old_ami + ' to ' + $new_ami;"
+    },
+    {
+      "action": "system/Common/String/Base64 Encode",
+      "name": "EncodeTfvars",
+      "inputs": [
+        {
+          "name": "str",
+          "value": "$new_tfvars"
+        }
+      ]
+    },
+    {
+      "action": "system/Github/Repos/Create Or Update File Contents",
+      "name": "CommitFix",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "path",
+          "value": "$tfvars_path"
+        },
+        {
+          "name": "Body",
+          "value": "{ \"message\": $commit_message, \"content\": $EncodeTfvars.result, \"sha\": $GetTfvars.result.sha, \"branch\": $branch }"
+        }
+      ]
+    },
+    {
+      "action": "comment",
+      "value": "4. Open the pull request"
+    },
+    {
+      "name": "BuildPrBody",
+      "function": "$pr_body = '**Opened by IBM Concert** to remediate finding `' + $finding_id + '`' + ($finding_url ? ' ([view in Concert](' + $finding_url + '))' : '') + '.\\n\\n' +\n  '| | |\\n|---|---|\\n' +\n  '| Finding | Instances built from `' + $old_ami + '` carry critical/high CVEs |\\n' +\n  '| Fix | Move `ami_id` to the patched image `' + $new_ami + '` |\\n' +\n  '| Owning workspace | `' + $org + '/' + $workspace + '` (from the `tfc_workspace` tag) |\\n\\n' +\n  'HCP Terraform posts a speculative plan and the Terraform policy result on this PR. Merging triggers the governed apply.';"
+    },
+    {
+      "action": "system/Github/Pulls/Create",
+      "name": "CreatePr",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "Body",
+          "value": "{ \"title\": \"[Concert] \" + $commit_message, \"head\": $branch, \"base\": $base_branch, \"body\": $pr_body }"
+        }
+      ]
+    },
+    {
+      "name": "ReadPr",
+      "function": "$pr_number = $CreatePr.result.number;\n$pr_url = $CreatePr.result.html_url;\n$head_sha = $CreatePr.result.head.sha;"
+    },
+    {
+      "action": "if",
+      "name": "IfMarkInProgress",
+      "condition": "$action_id !== ''",
+      "then": [
+        {
+          "name": "BuildMarkInProgress",
+          "function": "$action_body = { actions: [ {\n  action_id: $action_id,\n  status: 'in_progress',\n  history: JSON.stringify({ event: 'Action status update: ' + 'in_progress', user: 'concert-hcp-terraform-demo',\n                           timestamp: Math.floor(Date.now() / 1000), comments: 'Fix proposed in ' + $pr_url })\n} ] };"
+        },
+        {
+          "action": "try",
+          "name": "TryMarkInProgress",
+          "try": [
+            {
+              "action": "system/IBM/Concert v2/Action Insights/Update Existing Action",
+              "name": "MarkInProgress",
+              "inputs": [
+                {
+                  "name": "authKey",
+                  "value": "$concert_auth"
+                },
+                {
+                  "name": "Body",
+                  "value": "$action_body"
+                }
+              ]
+            }
+          ],
+          "catch": [
+            {
+              "name": "NoteMarkInProgressFailed",
+              "function": "$concert_note = 'Could not update Concert action ' + $action_id + '; see the workflow log.';"
+            }
+          ]
+        }
+      ],
+      "else": []
+    },
+    {
+      "action": "comment",
+      "value": "5. Wait for HCP Terraform's speculative plan and policy check on the PR. With several workspaces on one repo, HCP Terraform posts one aggregated status, 'Terraform Cloud/<org>/repo-id-...'; otherwise '.../<org>/<workspace>'."
+    },
+    {
+      "action": "assign",
+      "name": "ResetPollsForCheck",
+      "variable": "$polls",
+      "value": "0"
+    },
+    {
+      "action": "while",
+      "name": "WaitForPrCheck",
+      "condition": "$check_state !== 'success' && $check_state !== 'failure' && !$timed_out",
+      "blocks": [
+        {
+          "action": "system/Common/Sleep",
+          "name": "CheckDelay",
+          "inputs": [
+            {
+              "name": "seconds",
+              "value": "$poll_seconds"
+            }
+          ]
+        },
+        {
+          "action": "system/Github/Repos/Get Combined Status For Ref",
+          "name": "GetPrStatus",
+          "inputs": [
+            {
+              "name": "authKey",
+              "value": "$git_auth"
+            },
+            {
+              "name": "owner",
+              "value": "$repo_owner"
+            },
+            {
+              "name": "repo",
+              "value": "$repo_name"
+            },
+            {
+              "name": "ref",
+              "value": "$head_sha"
+            }
+          ]
+        },
+        {
+          "name": "EvaluatePrStatus",
+          "function": "const sts = ($GetPrStatus.result.statuses || []);\nconst mine = sts.find(s => s.context && s.context.endsWith('/' + $org + '/' + $workspace)) ||\n             sts.find(s => s.context && /^(Terraform Cloud|HCP Terraform)\\//.test(s.context) && s.context.indexOf('/' + $org + '/repo-id-') > 0);\nif (mine) {\n  $check_state = mine.state === 'error' ? 'failure' : mine.state;\n  $check_url = mine.target_url || '';\n}\n$polls = $polls + 1;\nif ($polls >= $max_polls) { $timed_out = true; }"
+        }
+      ]
+    },
+    {
+      "action": "if",
+      "name": "IfCheckFailed",
+      "condition": "$check_state !== 'success'",
+      "then": [
+        {
+          "name": "ReportCheckFailed",
+          "function": "$outcome = $timed_out ? 'timeout' : 'pr_check_failed';\n$message = ($timed_out ? 'No HCP Terraform result on the PR in time. ' : 'PR check FAILED: HCP Terraform will not let this change ship as is. ') +\n  'Concert leaves the finding open and flags the PR for a human: ' + $pr_url;"
+        },
+        {
+          "action": "if",
+          "name": "IfMarkCheckFailed",
+          "condition": "$action_id !== ''",
+          "then": [
+            {
+              "name": "BuildMarkCheckFailed",
+              "function": "$action_body = { actions: [ {\n  action_id: $action_id,\n  status: 'failed',\n  history: JSON.stringify({ event: 'Action status update: ' + 'failed', user: 'concert-hcp-terraform-demo',\n                           timestamp: Math.floor(Date.now() / 1000), comments: 'HCP Terraform policy check failed on ' + $pr_url })\n} ] };"
+            },
+            {
+              "action": "try",
+              "name": "TryMarkCheckFailed",
+              "try": [
+                {
+                  "action": "system/IBM/Concert v2/Action Insights/Update Existing Action",
+                  "name": "MarkCheckFailed",
+                  "inputs": [
+                    {
+                      "name": "authKey",
+                      "value": "$concert_auth"
+                    },
+                    {
+                      "name": "Body",
+                      "value": "$action_body"
+                    }
+                  ]
+                }
+              ],
+              "catch": [
+                {
+                  "name": "NoteMarkCheckFailedFailed",
+                  "function": "$concert_note = 'Could not update Concert action ' + $action_id + '; see the workflow log.';"
+                }
+              ]
+            }
+          ],
+          "else": []
+        }
+      ],
+      "else": [
+        {
+          "action": "comment",
+          "value": "6. Merge: a reviewer merges in GitHub (merge_mode 'wait'), or Concert merges it (merge_mode 'api', for rehearsals)"
+        },
+        {
+          "action": "if",
+          "name": "IfMergeViaApi",
+          "condition": "$merge_mode === 'api'",
+          "then": [
+            {
+              "action": "system/Github/Pulls/Merge",
+              "name": "MergePr",
+              "inputs": [
+                {
+                  "name": "authKey",
+                  "value": "$git_auth"
+                },
+                {
+                  "name": "owner",
+                  "value": "$repo_owner"
+                },
+                {
+                  "name": "repo",
+                  "value": "$repo_name"
+                },
+                {
+                  "name": "pull_number",
+                  "value": "$pr_number"
+                },
+                {
+                  "name": "Body",
+                  "value": "{ \"merge_method\": \"squash\", \"commit_title\": $commit_message }"
+                }
+              ]
+            }
+          ],
+          "else": []
+        },
+        {
+          "action": "assign",
+          "name": "ResetPollsForMerge",
+          "variable": "$polls",
+          "value": "0"
+        },
+        {
+          "action": "while",
+          "name": "WaitForMerge",
+          "condition": "!$merged && !$pr_closed && !$timed_out",
+          "blocks": [
+            {
+              "action": "system/Common/Sleep",
+              "name": "MergeDelay",
+              "inputs": [
+                {
+                  "name": "seconds",
+                  "value": "$poll_seconds"
+                }
+              ]
+            },
+            {
+              "action": "system/Github/Pulls/Get",
+              "name": "GetPr",
+              "inputs": [
+                {
+                  "name": "authKey",
+                  "value": "$git_auth"
+                },
+                {
+                  "name": "owner",
+                  "value": "$repo_owner"
+                },
+                {
+                  "name": "repo",
+                  "value": "$repo_name"
+                },
+                {
+                  "name": "pull_number",
+                  "value": "$pr_number"
+                }
+              ]
+            },
+            {
+              "name": "EvaluatePr",
+              "function": "$merged = $GetPr.result.merged === true;\n$pr_closed = !$merged && $GetPr.result.state === 'closed';\n$merge_sha = $GetPr.result.merge_commit_sha || '';\n$polls = $polls + 1;\nif ($polls >= $max_merge_polls) { $timed_out = true; }"
+            }
+          ]
+        },
+        {
+          "action": "if",
+          "name": "IfNotMerged",
+          "condition": "!$merged",
+          "then": [
+            {
+              "name": "ReportNotMerged",
+              "function": "$outcome = $pr_closed ? 'pr_closed' : 'timeout';\n$message = ($pr_closed ? 'PR was closed without merging: ' : 'PR not merged in time: ') + $pr_url;"
+            }
+          ],
+          "else": [
+            {
+              "action": "comment",
+              "value": "7. Find the workspace run for the merge commit (search[commit])"
+            },
+            {
+              "action": "assign",
+              "name": "ResetPollsForRun",
+              "variable": "$polls",
+              "value": "0"
+            },
+            {
+              "action": "while",
+              "name": "WaitForMergeRun",
+              "condition": "$run_id === '' && !$timed_out",
+              "blocks": [
+                {
+                  "action": "system/Common/Sleep",
+                  "name": "RunLookupDelay",
+                  "inputs": [
+                    {
+                      "name": "seconds",
+                      "value": "$poll_seconds"
+                    }
+                  ]
+                },
+                {
+                  "action": "system/HashiCorp/Terraform/Runs/List Runs in a Workspace",
+                  "name": "FindMergeRun",
+                  "inputs": [
+                    {
+                      "name": "authKey",
+                      "value": "$tfc_auth"
+                    },
+                    {
+                      "name": "workspace_id",
+                      "value": "$workspace_id"
+                    },
+                    {
+                      "name": "search_commit_",
+                      "value": "$merge_sha"
+                    }
+                  ]
+                },
+                {
+                  "name": "EvaluateMergeRun",
+                  "function": "const runs = $FindMergeRun.result.data || [];\nif (runs.length) {\n  $run_id = runs[0].id;\n  $run_url = $tfc_host + '/app/' + $org + '/workspaces/' + $workspace + '/runs/' + $run_id;\n}\n$polls = $polls + 1;\nif ($polls >= $max_polls) { $timed_out = true; }"
+                }
+              ]
+            },
+            {
+              "action": "if",
+              "name": "IfNoRun",
+              "condition": "$run_id === ''",
+              "then": [
+                {
+                  "name": "ReportNoRun",
+                  "function": "$outcome = 'timeout';\n$message = 'No HCP Terraform run found for merge commit ' + $merge_sha;"
+                }
+              ],
+              "else": [
+                {
+                  "action": "comment",
+                  "value": "8. Wait for plan and policy, then apply. A run can look confirmable at 'planned' before the policy stage, so 'planned' is only accepted after a few polls."
+                },
+                {
+                  "action": "assign",
+                  "name": "ResetPollsForPlan",
+                  "variable": "$polls",
+                  "value": "0"
+                },
+                {
+                  "action": "while",
+                  "name": "WaitForPlanAndPolicy",
+                  "condition": "!$plan_done",
+                  "blocks": [
+                    {
+                      "action": "system/Common/Sleep",
+                      "name": "PlanDelay",
+                      "inputs": [
+                        {
+                          "name": "seconds",
+                          "value": "$poll_seconds"
+                        }
+                      ]
+                    },
+                    {
+                      "action": "system/HashiCorp/Terraform/Runs/Get Run Details",
+                      "name": "GetRun",
+                      "inputs": [
+                        {
+                          "name": "authKey",
+                          "value": "$tfc_auth"
+                        },
+                        {
+                          "name": "run_id",
+                          "value": "$run_id"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "EvaluateRun",
+                      "function": "const a = $GetRun.result.data.attributes;\n$run_status = a.status;\nconst confirmable = !!(a.actions && a.actions['is-confirmable']);\nconst finished = ['applied','errored','discarded','canceled','force_canceled','planned_and_finished','planned_and_saved','policy_soft_failed'];\nconst needsDecision = ['tf_policy_override','policy_override','post_plan_awaiting_decision','pre_apply_awaiting_decision'];\n$polls = $polls + 1;\nif (confirmable && $run_status === 'planned') { $planned_polls = $planned_polls + 1; } else { $planned_polls = 0; }\nif (finished.includes($run_status) || needsDecision.includes($run_status)) { $plan_done = true; }\nelse if (confirmable && ($run_status !== 'planned' || $planned_polls >= 3)) { $plan_done = true; }\nelse if ($polls >= $max_polls) { $plan_done = true; $timed_out = true; }"
+                    }
+                  ]
+                },
+                {
+                  "action": "if",
+                  "name": "IfRunCanApply",
+                  "condition": "!$timed_out && !['errored','discarded','canceled','force_canceled','planned_and_finished','tf_policy_override','policy_override'].includes($run_status) && $run_status !== 'applied'",
+                  "then": [
+                    {
+                      "action": "if",
+                      "name": "IfApplyViaApi",
+                      "condition": "$apply_via === 'api'",
+                      "then": [
+                        {
+                          "action": "while",
+                          "name": "ConfirmApply",
+                          "condition": "!$apply_sent && $apply_tries < 12",
+                          "blocks": [
+                            {
+                              "name": "CountTry",
+                              "function": "$apply_tries = $apply_tries + 1;"
+                            },
+                            {
+                              "action": "try",
+                              "name": "TryApply",
+                              "try": [
+                                {
+                                  "action": "system/HashiCorp/Terraform/Runs/Apply a Run",
+                                  "name": "ApplyRun",
+                                  "inputs": [
+                                    {
+                                      "name": "authKey",
+                                      "value": "$tfc_auth"
+                                    },
+                                    {
+                                      "name": "run_id",
+                                      "value": "$run_id"
+                                    },
+                                    {
+                                      "name": "body",
+                                      "value": "{ \"comment\": \"Approved in IBM Concert workflow (Demo 2)\" }"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "action": "assign",
+                                  "name": "MarkApplySent",
+                                  "variable": "$apply_sent",
+                                  "value": "true"
+                                }
+                              ],
+                              "catch": [
+                                {
+                                  "action": "system/Common/Sleep",
+                                  "name": "RetryDelay",
+                                  "inputs": [
+                                    {
+                                      "name": "seconds",
+                                      "value": "$poll_seconds"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "else": []
+                    },
+                    {
+                      "action": "assign",
+                      "name": "ResetPollsForApply",
+                      "variable": "$polls",
+                      "value": "0"
+                    },
+                    {
+                      "action": "while",
+                      "name": "WaitForApply",
+                      "condition": "!['applied','errored','discarded','canceled','force_canceled'].includes($run_status) && $polls < $max_apply_polls",
+                      "blocks": [
+                        {
+                          "action": "system/Common/Sleep",
+                          "name": "ApplyDelay",
+                          "inputs": [
+                            {
+                              "name": "seconds",
+                              "value": "$poll_seconds"
+                            }
+                          ]
+                        },
+                        {
+                          "action": "system/HashiCorp/Terraform/Runs/Get Run Details",
+                          "name": "GetRunAfterApply",
+                          "inputs": [
+                            {
+                              "name": "authKey",
+                              "value": "$tfc_auth"
+                            },
+                            {
+                              "name": "run_id",
+                              "value": "$run_id"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "EvaluateApply",
+                          "function": "$run_status = $GetRunAfterApply.result.data.attributes.status;\n$polls = $polls + 1;"
+                        }
+                      ]
+                    }
+                  ],
+                  "else": []
+                },
+                {
+                  "name": "ReportRun",
+                  "function": "if ($run_status === 'applied') {\n  $outcome = 'remediated';\n  $message = 'REMEDIATED: ' + $finding_id + '. Instances moved from ' + $old_ami + ' to ' + $new_ami + ' via ' + $pr_url + ' and HCP Terraform run ' + $run_url;\n} else if ($run_status === 'errored') {\n  $outcome = 'blocked_by_policy';\n  $message = 'The merge run was refused by HCP Terraform (policy or plan error): ' + $run_url;\n} else {\n  $outcome = $timed_out ? 'timeout' : $run_status;\n  $message = 'Merge run ended as ' + $run_status + ': ' + $run_url;\n}"
+                },
+                {
+                  "action": "if",
+                  "name": "IfRemediated",
+                  "condition": "$outcome === 'remediated'",
+                  "then": [
+                    {
+                      "action": "if",
+                      "name": "IfMarkSuccess",
+                      "condition": "$action_id !== ''",
+                      "then": [
+                        {
+                          "name": "BuildMarkSuccess",
+                          "function": "$action_body = { actions: [ {\n  action_id: $action_id,\n  status: 'success',\n  history: JSON.stringify({ event: 'Action status update: ' + 'success', user: 'concert-hcp-terraform-demo',\n                           timestamp: Math.floor(Date.now() / 1000), comments: 'Remediated via ' + $pr_url + ' and ' + $run_url })\n} ] };"
+                        },
+                        {
+                          "action": "try",
+                          "name": "TryMarkSuccess",
+                          "try": [
+                            {
+                              "action": "system/IBM/Concert v2/Action Insights/Update Existing Action",
+                              "name": "MarkSuccess",
+                              "inputs": [
+                                {
+                                  "name": "authKey",
+                                  "value": "$concert_auth"
+                                },
+                                {
+                                  "name": "Body",
+                                  "value": "$action_body"
+                                }
+                              ]
+                            }
+                          ],
+                          "catch": [
+                            {
+                              "name": "NoteMarkSuccessFailed",
+                              "function": "$concert_note = 'Could not update Concert action ' + $action_id + '; see the workflow log.';"
+                            }
+                          ]
+                        }
+                      ],
+                      "else": []
+                    }
+                  ],
+                  "else": [
+                    {
+                      "action": "if",
+                      "name": "IfMarkFailed",
+                      "condition": "$action_id !== ''",
+                      "then": [
+                        {
+                          "name": "BuildMarkFailed",
+                          "function": "$action_body = { actions: [ {\n  action_id: $action_id,\n  status: 'failed',\n  history: JSON.stringify({ event: 'Action status update: ' + 'failed', user: 'concert-hcp-terraform-demo',\n                           timestamp: Math.floor(Date.now() / 1000), comments: 'Remediation did not apply: ' + $run_url })\n} ] };"
+                        },
+                        {
+                          "action": "try",
+                          "name": "TryMarkFailed",
+                          "try": [
+                            {
+                              "action": "system/IBM/Concert v2/Action Insights/Update Existing Action",
+                              "name": "MarkFailed",
+                              "inputs": [
+                                {
+                                  "name": "authKey",
+                                  "value": "$concert_auth"
+                                },
+                                {
+                                  "name": "Body",
+                                  "value": "$action_body"
+                                }
+                              ]
+                            }
+                          ],
+                          "catch": [
+                            {
+                              "name": "NoteMarkFailedFailed",
+                              "function": "$concert_note = 'Could not update Concert action ' + $action_id + '; see the workflow log.';"
+                            }
+                          ]
+                        }
+                      ],
+                      "else": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AppendConcertNote",
+      "function": "if ($concert_note) { $message = $message + ' (' + $concert_note + ')'; }"
+    }
+  ],
+  "variables": [
+    {
+      "name": "tfc_auth",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\"",
+      "meta": {
+        "authType": "HashiCorp/Terraform",
+        "subType": "authentication"
+      }
+    },
+    {
+      "name": "git_auth",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\"",
+      "meta": {
+        "authType": "Github",
+        "subType": "authentication"
+      }
+    },
+    {
+      "name": "concert_auth",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\"",
+      "meta": {
+        "authType": "IBM/ConcertAPIKey",
+        "subType": "authentication"
+      }
+    },
+    {
+      "name": "finding_id",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"CVE-2026-64564\""
+    },
+    {
+      "name": "new_ami",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"ami-02771ddfb8e749b97\""
+    },
+    {
+      "name": "action_id",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "finding_url",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "org",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"steve-weaver-demo-org\""
+    },
+    {
+      "name": "workspace",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"concert-demo-app\""
+    },
+    {
+      "name": "merge_mode",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"wait\""
+    },
+    {
+      "name": "apply_via",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"ui\""
+    },
+    {
+      "name": "tfc_host",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"https://app.terraform.io\""
+    },
+    {
+      "name": "poll_seconds",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "5"
+    },
+    {
+      "name": "max_polls",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "120"
+    },
+    {
+      "name": "max_merge_polls",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "720"
+    },
+    {
+      "name": "max_apply_polls",
+      "required": false,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "360"
+    },
+    {
+      "name": "outcome",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "message",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "pr_url",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_url",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "old_ami",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_status",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "workspace_id",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "repo_owner",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "repo_name",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "base_branch",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "tfvars_path",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "branch",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "new_tfvars",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "commit_message",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "pr_body",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "pr_number",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "head_sha",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "check_state",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "check_url",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "merged",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "pr_closed",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "merge_sha",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "run_id",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "plan_done",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "timed_out",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "apply_sent",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "boolean"
+      },
+      "value": "false"
+    },
+    {
+      "name": "apply_tries",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "polls",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "planned_polls",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "action_body",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "object"
+      },
+      "value": "{}"
+    },
+    {
+      "name": "concert_note",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    }
+  ],
+  "meta": {
+    "workerGroup": "default",
+    "created": 1796342732359,
+    "lastUpdated": 1796342732359,
+    "layout": "flow",
+    "updatedByUsername": "concert-demo-kit",
+    "numberOfBlocks": 85,
+    "version": 5,
+    "tags": [
+      {
+        "name": "Consumer",
+        "value": "Concert"
+      },
+      {
+        "name": "Category",
+        "value": "HCP Terraform demo"
+      }
+    ],
+    "description": "Demo 2: Concert opens a PR that moves ami_id to the patched image; HCP Terraform checks it, and the merge is applied under policy. Outputs: outcome (remediated | pr_check_failed | ...), message, pr_url, run_url."
+  },
+  "finally": null
+}
