@@ -88,6 +88,13 @@ def concert_update(name, status_expr, comment_expr):
 blocks = [
     comment("Demo 2: Concert turns a Protect finding into a governed fix. Mirrors scripts/demo2.sh in the TF-Concert repo."),
 
+    fn("CheckInputs",
+       "$inputs_used = 'finding_id=' + $finding_id + ', new_ami=' + $new_ami + ', merge_mode=' + $merge_mode +\n"
+       "  ', apply_via=' + $apply_via + ', workspace=' + $org + '/' + $workspace + (String($action_id) ? ', action_id=' + $action_id : '');\n"
+       "if (!/^ami-\\S+$/.test(String($new_ami || ''))) {\n"
+       "  throw new Error('Set new_ami to the image to move to (e.g. ami-02771ddfb8e749b97); received: \"' + $new_ami + '\"');\n"
+       "}"),
+
     comment("1. Find the workspace and the repo it is connected to"),
     act(f"{TF}/Workspaces/Show Workspace by Name", "FindWorkspace",
         authKey="$tfc_auth", organization_name="$org", name="$workspace"),
@@ -272,7 +279,8 @@ variables = [
     var("git_auth", "string", '""', inp=True, required=True, meta=GIT_AUTH),
     var("concert_auth", "string", '""', inp=True, meta=CONCERT_AUTH),
     var("finding_id", "string", json.dumps("CVE-2026-64564"), inp=True, required=True),
-    var("new_ami", "string", json.dumps("ami-02771ddfb8e749b97"), inp=True, required=True),
+    # No default on purpose: a default silently won over the value typed in Concert's run dialog.
+    var("new_ami", "string", '""', inp=True, required=True),
     var("action_id", "string", '""', inp=True),
     var("finding_url", "string", '""', inp=True),
     var("org", "string", json.dumps("steve-weaver-demo-org"), inp=True, required=True),
@@ -290,6 +298,7 @@ variables = [
     var("pr_url", "string", '""', out=True),
     var("run_url", "string", '""', out=True),
     var("old_ami", "string", '""', out=True),
+    var("inputs_used", "string", '""', out=True),
     var("run_status", "string", '""', out=True),
     # intermediate
     var("workspace_id", "string", '""'),

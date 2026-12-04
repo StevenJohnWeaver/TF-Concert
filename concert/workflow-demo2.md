@@ -16,7 +16,7 @@ native HashiCorp, Github and Concert blocks.
 | `tfc_auth` | HashiCorp Terraform authentication (team token) |
 | `git_auth` | Github authentication |
 | `finding_id` | the CVE you lead with, e.g. `CVE-2026-64564` (used in the branch, commit and PR) |
-| `new_ami` | the patched image, default `ami-02771ddfb8e749b97` |
+| `new_ami` | the image to move to, **required, no default**: `ami-02771ddfb8e749b97` (patched) for the fix, or `ami-0ea87431b78a82070` (April, unapproved) to show the policy failing. The output `inputs_used` echoes what the run received. |
 | `merge_mode` | `wait` (a reviewer merges in GitHub; on stage) or `api` (Concert merges; rehearsals) |
 | `apply_via` | `ui` (click Confirm & apply) or `api` (Concert confirms) |
 | `action_id`, `concert_auth` | optional: a Concert remediation action to update (`in_progress`, then `success` or `failed`) with the IBM Concert API Key authentication. Leave `action_id` empty to skip. |

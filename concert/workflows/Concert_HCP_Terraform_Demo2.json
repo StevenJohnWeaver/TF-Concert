@@ -7,6 +7,10 @@
       "value": "Demo 2: Concert turns a Protect finding into a governed fix. Mirrors scripts/demo2.sh in the TF-Concert repo."
     },
     {
+      "name": "CheckInputs",
+      "function": "$inputs_used = 'finding_id=' + $finding_id + ', new_ami=' + $new_ami + ', merge_mode=' + $merge_mode +\n  ', apply_via=' + $apply_via + ', workspace=' + $org + '/' + $workspace + (String($action_id) ? ', action_id=' + $action_id : '');\nif (!/^ami-\\S+$/.test(String($new_ami || ''))) {\n  throw new Error('Set new_ami to the image to move to (e.g. ami-02771ddfb8e749b97); received: \"' + $new_ami + '\"');\n}"
+    },
+    {
       "action": "comment",
       "value": "1. Find the workspace and the repo it is connected to"
     },
@@ -813,7 +817,7 @@
       "type": {
         "type": "string"
       },
-      "value": "\"ami-02771ddfb8e749b97\""
+      "value": "\"\""
     },
     {
       "name": "action_id",
@@ -982,6 +986,17 @@
     },
     {
       "name": "old_ami",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "inputs_used",
       "required": false,
       "isInput": false,
       "isOutput": true,
@@ -1280,11 +1295,11 @@
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1796343225731,
-    "lastUpdated": 1796343225731,
+    "created": 1796343670121,
+    "lastUpdated": 1796343670121,
     "layout": "flow",
     "updatedByUsername": "concert-demo-kit",
-    "numberOfBlocks": 85,
+    "numberOfBlocks": 86,
     "version": 5,
     "tags": [
       {
