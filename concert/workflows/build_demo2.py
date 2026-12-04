@@ -103,13 +103,9 @@ blocks = [
        "const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);\n"
        "$branch = 'concert/fix-' + String($finding_id).replace(/[^A-Za-z0-9._-]/g, '-') + '-' + stamp;"),
 
-    comment("2. Branch from the tracked branch"),
+    comment("2. Read terraform.tfvars on the tracked branch and work out the change (before creating anything)"),
     gh("Repos/Get Branch", "GetBaseBranch", branch="$base_branch"),
-    gh("Git/Create Ref", "CreateBranch",
-       Body='{ "ref": "refs/heads/" + $branch, "sha": $GetBaseBranch.result.commit.sha }'),
-
-    comment("3. Change ami_id in terraform.tfvars and commit it to the branch"),
-    gh("Repos/Get Content", "GetTfvars", path="$tfvars_path", ref="$branch"),
+    gh("Repos/Get Content", "GetTfvars", path="$tfvars_path", ref="$base_branch"),
     act("system/Common/String/Base64 Decode", "DecodeTfvars",
         str="$GetTfvars.result.content.replace(/\\n/g, '')"),
     fn("EditTfvars",
@@ -118,10 +114,14 @@ blocks = [
        "const m = text.match(re);\n"
        "if (!m) { throw new Error('No ami_id = \"...\" line in ' + $tfvars_path); }\n"
        "$old_ami = m[2];\n"
-       "if ($old_ami === $new_ami) { throw new Error($tfvars_path + ' already uses ' + $new_ami); }\n"
+       "if ($old_ami === $new_ami) { throw new Error($tfvars_path + ' already uses ' + $new_ami + ' (nothing to change; no branch was created)'); }\n"
        "$new_tfvars = text.replace(re, '$1\"' + $new_ami + '\"');\n"
        "$commit_message = 'Remediate ' + $finding_id + ': move app instances from ' + $old_ami + ' to ' + $new_ami;"),
     act("system/Common/String/Base64 Encode", "EncodeTfvars", str="$new_tfvars"),
+
+    comment("3. Create the branch and commit the change to it"),
+    gh("Git/Create Ref", "CreateBranch",
+       Body='{ "ref": "refs/heads/" + $branch, "sha": $GetBaseBranch.result.commit.sha }'),
     gh("Repos/Create Or Update File Contents", "CommitFix", path="$tfvars_path",
        Body='{ "message": $commit_message, "content": $EncodeTfvars.result, "sha": $GetTfvars.result.sha, "branch": $branch }'),
 

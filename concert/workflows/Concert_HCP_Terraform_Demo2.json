@@ -34,7 +34,7 @@
     },
     {
       "action": "comment",
-      "value": "2. Branch from the tracked branch"
+      "value": "2. Read terraform.tfvars on the tracked branch and work out the change (before creating anything)"
     },
     {
       "action": "system/Github/Repos/Get Branch",
@@ -59,32 +59,6 @@
       ]
     },
     {
-      "action": "system/Github/Git/Create Ref",
-      "name": "CreateBranch",
-      "inputs": [
-        {
-          "name": "authKey",
-          "value": "$git_auth"
-        },
-        {
-          "name": "owner",
-          "value": "$repo_owner"
-        },
-        {
-          "name": "repo",
-          "value": "$repo_name"
-        },
-        {
-          "name": "Body",
-          "value": "{ \"ref\": \"refs/heads/\" + $branch, \"sha\": $GetBaseBranch.result.commit.sha }"
-        }
-      ]
-    },
-    {
-      "action": "comment",
-      "value": "3. Change ami_id in terraform.tfvars and commit it to the branch"
-    },
-    {
       "action": "system/Github/Repos/Get Content",
       "name": "GetTfvars",
       "inputs": [
@@ -106,7 +80,7 @@
         },
         {
           "name": "ref",
-          "value": "$branch"
+          "value": "$base_branch"
         }
       ]
     },
@@ -122,7 +96,7 @@
     },
     {
       "name": "EditTfvars",
-      "function": "const text = $DecodeTfvars.result;\nconst re = /^(\\s*ami_id\\s*=\\s*)\"([^\"]*)\"/m;\nconst m = text.match(re);\nif (!m) { throw new Error('No ami_id = \"...\" line in ' + $tfvars_path); }\n$old_ami = m[2];\nif ($old_ami === $new_ami) { throw new Error($tfvars_path + ' already uses ' + $new_ami); }\n$new_tfvars = text.replace(re, '$1\"' + $new_ami + '\"');\n$commit_message = 'Remediate ' + $finding_id + ': move app instances from ' + $old_ami + ' to ' + $new_ami;"
+      "function": "const text = $DecodeTfvars.result;\nconst re = /^(\\s*ami_id\\s*=\\s*)\"([^\"]*)\"/m;\nconst m = text.match(re);\nif (!m) { throw new Error('No ami_id = \"...\" line in ' + $tfvars_path); }\n$old_ami = m[2];\nif ($old_ami === $new_ami) { throw new Error($tfvars_path + ' already uses ' + $new_ami + ' (nothing to change; no branch was created)'); }\n$new_tfvars = text.replace(re, '$1\"' + $new_ami + '\"');\n$commit_message = 'Remediate ' + $finding_id + ': move app instances from ' + $old_ami + ' to ' + $new_ami;"
     },
     {
       "action": "system/Common/String/Base64 Encode",
@@ -131,6 +105,32 @@
         {
           "name": "str",
           "value": "$new_tfvars"
+        }
+      ]
+    },
+    {
+      "action": "comment",
+      "value": "3. Create the branch and commit the change to it"
+    },
+    {
+      "action": "system/Github/Git/Create Ref",
+      "name": "CreateBranch",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$git_auth"
+        },
+        {
+          "name": "owner",
+          "value": "$repo_owner"
+        },
+        {
+          "name": "repo",
+          "value": "$repo_name"
+        },
+        {
+          "name": "Body",
+          "value": "{ \"ref\": \"refs/heads/\" + $branch, \"sha\": $GetBaseBranch.result.commit.sha }"
         }
       ]
     },
@@ -1280,8 +1280,8 @@
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1796342732359,
-    "lastUpdated": 1796342732359,
+    "created": 1796343225731,
+    "lastUpdated": 1796343225731,
     "layout": "flow",
     "updatedByUsername": "concert-demo-kit",
     "numberOfBlocks": 85,
