@@ -136,6 +136,12 @@ will close them itself. API calls captured from the Concert UI (3.1.0, 16 Dec 20
 - **Close one:** `PATCH /ingestion/api/v1/vulnerability_assessments` with
   `{"assessments":[{"findings_id":…,"id":…,"assessment_id":…,"status":"Closed","application_id":"","cve":…,"comment":…}]}`,
   all three IDs copied from the finding.
+- **Request schema (IBM API reference, v3.1.0):** only `assessment_id` and
+  `findings_id` are required (`id` is optional). `comment`, `updated_by` and
+  `approved_by` must match `^[a-zA-Z0-9\-_\s]+$`: letters, digits, `-`, `_`
+  and spaces only, so **no URLs, `#`, `.`, `/` or `:`** (e.g. "Fixed by PR 5 in
+  HCP Terraform run run-ZZNY3Uex4jTyou65"). `details.comments` allows any text
+  up to 100 characters, so the PR URL can go there. Up to 1,000 assessments per call.
 - **Still needed:** the runtime IDs of the environment's hosts (likely
   `GET /core/api/v1/environments/{environment_id}/runtimes`), and the IBM
   integration's block names for these calls.
