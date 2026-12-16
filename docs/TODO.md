@@ -8,7 +8,10 @@
 - [x] **Concert clean-up / complete reset.** Deleting the `aws-sandbox-us-east-1` environment removes its hosts and CVE findings, and recreating it brings none back (confirmed 16 Dec 2026). Now runbook "Full reset" step 5.
 - [x] Stable host identity: fixed `private_ip` per instance (`terraform/main.tf`, `.200`/`.201`); ConcertDef *Host Name* = Name tag in the converter and the ingestion workflow
 - [x] Roll out the fixed IPs as a full reset (16 Dec; instances now 172.31.80.200 and 172.31.0.201): approve the June AMI → apply bootstrap → push `terraform/` → confirm the app run → remove the approval → apply bootstrap
-- [ ] Re-import the ingestion workflow, recreate the Concert environment, ingest (expect 2 hosts: concert-demo-app-1/-2)
+- [x] Re-import the ingestion workflow, recreate the Concert environment, ingest: 2,160 rows on the June AMI, hosts shown as concert-demo-app-1/-2 (16 Dec)
+- [x] End-to-end check after the HCP Terraform outage (16 Dec): Demo 1 workflow blocked (m5.2xlarge) then applied (t3.small); Demo 2 workflow `remediated` (PR #4, run-iqkfiqtbzNrJS9X7); re-ingest after the fix: 296 rows
+- [ ] Check what the 296 post-fix rows are (new CVEs against the November AMI, or leftovers from the terminated instances?) and whether Concert closed the CVEs missing from the second scan, e.g. CVE-2026-64564
+- [ ] Show the owning workspace in Concert: ConcertDef has no tags column. Option: one environment per workspace (environment_name input, e.g. `tfc-concert-demo-app`)
 - [ ] Optional: upload an empty scan after remediation (ingestion currently skips when there are no findings) to see whether Concert closes a host's findings
 - [ ] Then: end-to-end check after the HCP Terraform outage: Demo 1 workflow (blocked + allowed), then test 2 (Demo 2 workflow, remediated path)
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
