@@ -35,20 +35,25 @@ blocks = [
     {"action": "if", "name": "IfEnvironment", "condition": "$environment_id !== ''", "then": [
         {"action": f"{ENV}/Get All Runtimes of an Environment", "name": "GetRuntimes",
          "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "environment_id", "value": "$environment_id"}]},
-        {"name": "DumpRuntimes", "function": "$raw_runtimes = " + dump("$GetRuntimes") + ";"},
+        {"name": "DumpRuntimes", "function": "const rr = $GetRuntimes.result;\n$raw_runtimes = ((typeof rr === 'string' ? rr : JSON.stringify(rr)) || '').slice(0, 3000);"},
     ], "else": []},
     {"action": f"{ENV}/Get CVEs for the Runtime", "name": "GetRuntimeCves",
      "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "runtime_id", "value": "$runtime_id"}]},
     {"name": "Summarize", "function":
-        "$raw_cves = " + dump("$GetRuntimeCves") + ";\n"
-        "let r = $GetRuntimeCves && $GetRuntimeCves.result;\n"
+        "const want = String($cve);\n"
+        "let r = $GetRuntimeCves.result;\n"
+        "const raw = (typeof r === 'string' ? r : JSON.stringify(r)) || '';\n"
         "if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }\n"
         "let items = [];\n"
-        "if (Array.isArray(r)) items = r;\n"
-        "else if (r) { for (let k in r) { if (Array.isArray(r[k])) { items = r[k]; $list_field = k; break; } } }\n"
+        "let field = '';\n"
+        "if (Array.isArray(r)) { items = r; field = '(array)'; }\n"
+        "else if (r) { const keys = Object.keys(r); for (let i = 0; i < keys.length; i++) { if (Array.isArray(r[keys[i]])) { items = r[keys[i]]; field = keys[i]; break; } } }\n"
+        "const matches = items.filter(a => JSON.stringify(a).indexOf(want) >= 0).slice(0, 2);\n"
+        "$raw_cves = raw.slice(0, 3000);\n"
+        "$list_field = field;\n"
         "$item_count = items.length;\n"
         "$first_item = JSON.stringify(items[0] || null, null, 1);\n"
-        "$matching_cve = JSON.stringify(items.filter(function (a) { return JSON.stringify(a).indexOf($cve) >= 0; }).slice(0, 2), null, 1);"},
+        "$matching_cve = JSON.stringify(matches, null, 1);"},
 ]
 
 variables = [
