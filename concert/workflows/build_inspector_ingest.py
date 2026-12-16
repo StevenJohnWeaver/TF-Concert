@@ -9,7 +9,9 @@ report export, wait and S3 download blocks. Changes:
   * Function_1 converts the Inspector CSV report to Concert's ConcertDef VM-scan
     CSV (one row per CVE and package, hosts by private IP and named after their
     Name tag), the same output as
-    scripts/inspector_to_concertdef.py. CRITICAL/HIGH only by default.
+    scripts/inspector_to_concertdef.py. CRITICAL/HIGH only by default; when
+    that leaves nothing (after a fix), all severities, so Concert sees a newer
+    scan of the hosts and closes the fixed findings.
   * The upload is sent like Concert's own "Upload vulnerability scan" form:
     metadata {"scanner_name":"others","environment_name":<environment_name>}.
     (Concert 3.1.0 ignores the template's "aws_inspector" uploads, and VM scans
@@ -58,8 +60,8 @@ function name_tag(tags) {  // Resource Tags: "Name:concert-demo-app-1, role:app,
     return m ? m[1].trim() : "";
 }
 
-function to_concertdef(rows) {
-    let wanted = String(SEVERITIES || "").split(",").map(x => x.trim().toUpperCase()).filter(x => x);
+function to_concertdef(rows, severities) {
+    let wanted = String(severities || "").split(",").map(x => x.trim().toUpperCase()).filter(x => x);
     let out = [];
     for (let i = 0; i < rows.length; i++) {
         let r = rows[i];
@@ -102,9 +104,19 @@ function to_csv(rows) {
 if (String($REPORT_FORMAT).toLowerCase() !== "csv") {
     throw new Error("REPORT_FORMAT must be CSV for the ConcertDef conversion.");
 }
-let concertdef = to_concertdef(csv_to_rows(String($GetReportFromS3.result)));
+let report_rows = csv_to_rows(String($GetReportFromS3.result));
+let concertdef = to_concertdef(report_rows, SEVERITIES);
+let note = "";
+if (concertdef.length === 0 && SEVERITIES) {
+    // After a fix there may be no CRITICAL/HIGH findings left. Concert closes a
+    // host's findings only when a newer scan of that host leaves them out, so
+    // send the remaining lower-severity findings rather than nothing.
+    concertdef = to_concertdef(report_rows, "");
+    note = " (no " + SEVERITIES + " findings left; sent all severities so Concert rescans the hosts)";
+}
 if (concertdef.length === 0) {
-    $resultText = "No matching CVE findings in the report. Skipping ingestion.";
+    $resultText = "No active CVE findings of any severity in the report. Skipping ingestion: " +
+        "Concert keeps the hosts' earlier findings until a scan with rows for them (or delete and recreate the environment).";
     $csvFileContent = null;
     $is_report_ready_to_upload = false;
 } else {
@@ -114,7 +126,7 @@ if (concertdef.length === 0) {
             " MB, over MAX_UPLOAD_MB (" + MAX_UPLOAD_MB + "). Narrow SEVERITIES in Function_1.");
     }
     $is_report_ready_to_upload = true;
-    $resultText = "SUCCESS: " + concertdef.length + " rows for environment " + $environment_name;
+    $resultText = "SUCCESS: " + concertdef.length + " rows for environment " + $environment_name + note;
 }
 '''
 

@@ -86,6 +86,9 @@ def main():
         rows = list(csv.DictReader(io.StringIO(f.read())))
     sev = {s.strip().upper() for s in a.severities.split(",") if s.strip()}
     out = convert(rows, sev)
+    if not out and sev:  # after a fix: send what's left so Concert rescans the hosts
+        out = convert(rows, set())
+        print(f"no {','.join(sorted(sev))} findings left; using all severities")
     if not out:
         sys.exit("No matching findings in the report.")
     with open(a.out, "w", encoding="utf-8", newline="") as f:

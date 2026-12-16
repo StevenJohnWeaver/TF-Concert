@@ -12,7 +12,8 @@
 - [x] End-to-end check after the HCP Terraform outage (16 Dec): Demo 1 workflow blocked (m5.2xlarge) then applied (t3.small); Demo 2 workflow `remediated` (PR #4, run-iqkfiqtbzNrJS9X7); re-ingest after the fix: 296 rows
 - [ ] Check what the 296 post-fix rows are (new CVEs against the November AMI, or leftovers from the terminated instances?) and whether Concert closed the CVEs missing from the second scan, e.g. CVE-2026-64564
 - [ ] Show the owning workspace in Concert: ConcertDef has no tags column. Option: one environment per workspace (environment_name input, e.g. `tfc-concert-demo-app`)
-- [ ] Optional: upload an empty scan after remediation (ingestion currently skips when there are no findings) to see whether Concert closes a host's findings
+- [x] Demo 2 to the December image (PR #5): 0 CRITICAL/HIGH left, so ingestion skipped and Concert kept the old findings (16 Dec)
+- [ ] Ingestion now falls back to all severities when CRITICAL/HIGH is empty, so Concert gets a newer scan of the hosts and closes the fixed findings (it closed CVE-2026-64564 this way after PR #4). Re-import and confirm
 - [ ] Then: end-to-end check after the HCP Terraform outage: Demo 1 workflow (blocked + allowed), then test 2 (Demo 2 workflow, remediated path)
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
 
