@@ -1,7 +1,8 @@
 # Demo script: IBM Concert + HCP Terraform
 
 What to click, what to type, what you'll see and what to say, for a recording
-or a live run. About 15 minutes of screen time. **⏸** marks a good place to
+or a live run. The full talk track (about 10 minutes) is in
+[demo-script.docx](demo-script.docx), built by `node docs/build_demo_script_docx.js`. **⏸** marks a good place to
 pause the recording while something runs.
 
 ---
