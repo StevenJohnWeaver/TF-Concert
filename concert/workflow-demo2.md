@@ -142,6 +142,8 @@ will close them itself. API calls captured from the Concert UI (3.1.0, 16 Dec 20
   and spaces only, so **no URLs, `#`, `.`, `/` or `:`** (e.g. "Fixed by PR 5 in
   HCP Terraform run run-ZZNY3Uex4jTyou65"). `details.comments` allows any text
   up to 100 characters, so the PR URL can go there. Up to 1,000 assessments per call.
-- **Still needed:** the runtime IDs of the environment's hosts (likely
-  `GET /core/api/v1/environments/{environment_id}/runtimes`), and the IBM
-  integration's block names for these calls.
+- **Tried (16 Dec, read-only probe `Test_Concert_Vulnerability_Assessments`):**
+  - *Vulnerabilities / List Vulnerability Assessments* (`{}` body; `{"page_size":5}` gives 400): returns an empty object; it doesn't cover VM hosts.
+  - *Environment Definitions / Get CVEs for the Runtime* (`runtime_id`): works, but returns per-CVE summaries (`cve`, `total_findings`, `findings: null`), with no `findings_id`/`assessment_id`.
+  - *Update Vulnerability (CVE) Status* (`PATCH /core/api/v1/vulnerability/cves/{cve_id}`): needs `vulnerability_findings_id`, and `component_type` is only `image` or `source_repo`. Not for VM hosts.
+- **Open:** a block for `GET /core/api/v2/runtimes/{id}/cve_findings` (the only source of the IDs we've seen). Without one, the close step can't be built from IBM blocks.
