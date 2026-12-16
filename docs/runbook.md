@@ -1,5 +1,7 @@
 # Demo-day runbook
 
+For the click-by-click presenter script, see [demo-script.md](demo-script.md).
+
 ## T-1 day
 
 - [ ] Full dry run of both demos, then `scripts/reset.sh`
