@@ -2,6 +2,11 @@ output "instance_ids" {
   value = aws_instance.app[*].id
 }
 
+output "private_ips" {
+  description = "Fixed: Concert Protect identifies the hosts by these."
+  value       = aws_instance.app[*].private_ip
+}
+
 output "instance_type" {
   value = var.instance_type
 }

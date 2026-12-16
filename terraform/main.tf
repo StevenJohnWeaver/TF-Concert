@@ -13,6 +13,13 @@ data "aws_subnets" "default" {
   }
 }
 
+# One subnet per instance (spread across the default VPC's subnets), looked up
+# so each instance can get a fixed private IP inside its subnet's range.
+data "aws_subnet" "app" {
+  count = var.instance_count
+  id    = element(sort(data.aws_subnets.default.ids), count.index)
+}
+
 resource "aws_security_group" "app" {
   name_prefix = "${var.app_name}-"
   description = "Concert demo app - egress only"
@@ -34,9 +41,13 @@ resource "aws_security_group" "app" {
 resource "aws_instance" "app" {
   count = var.instance_count
 
-  ami                    = var.ami_id
-  instance_type          = var.instance_type
-  subnet_id              = element(sort(data.aws_subnets.default.ids), count.index)
+  ami           = var.ami_id
+  instance_type = var.instance_type
+  subnet_id     = data.aws_subnet.app[count.index].id
+  # Fixed IP, so a rebuild (Demo 2's AMI change, a reset) keeps the same host
+  # identity in Concert Protect instead of adding new hosts. Terraform destroys
+  # the old instance before creating its replacement, so the IP is free again.
+  private_ip             = cidrhost(data.aws_subnet.app[count.index].cidr_block, var.private_ip_host_number + count.index)
   vpc_security_group_ids = [aws_security_group.app.id]
   iam_instance_profile   = var.instance_profile_name # SSM, so Inspector can scan
 

@@ -16,6 +16,12 @@ variable "instance_count" {
   description = "Number of app instances. Two gives Concert Protect more than one affected asset in Demo 2."
 }
 
+variable "private_ip_host_number" {
+  type        = number
+  default     = 200
+  description = "Host number of each instance's fixed private IP within its subnet (cidrhost). High enough to stay clear of AWS's reserved addresses and most other instances."
+}
+
 # Demo 1 changes this. It is a WORKSPACE variable in HCP Terraform (created by
 # ../bootstrap), so Concert edits it through the API. Deliberately no
 # validation block: the point of the demo is that HCP Terraform policy, not the
