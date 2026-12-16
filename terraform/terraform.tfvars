@@ -4,4 +4,4 @@
 #
 # Start with the "vulnerable" image (the one Concert Protect will flag). See
 # docs/setup.md, step 1, for how to pick the two AMIs.
-ami_id = "ami-0e44ec6b0201b9709"
+ami_id = "ami-0152204c1a187337c"
