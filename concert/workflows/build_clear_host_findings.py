@@ -19,7 +19,7 @@ import time
 import zipfile
 
 CONCERT_AUTH = {"authType": "IBM/ConcertAPIKey", "subType": "authentication"}
-DELETE = "system/IBM/Concert v2/Vulnerabilities/Delete findings, assessment and tickets related to vulnerabilities"
+DELETE = "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities"
 DEMO_HOSTS = [{"resource_name": "concert-demo-app-1", "resource_ip": "172.31.80.200"},
               {"resource_name": "concert-demo-app-2", "resource_ip": "172.31.0.201"}]
 

@@ -11,7 +11,7 @@
       "function": "const hosts = JSON.parse($hosts_json);\nif (!Array.isArray(hosts) || hosts.length === 0 || hosts.length > 100) {\n    throw new Error('hosts_json must be a JSON array of 1 to 100 {resource_name, resource_ip} objects.');\n}\nconst comps = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n$delete_body = { type: 'host', prune: false, components: comps };\n$hosts_cleared = comps.map(c => c.resource_name + ' (' + c.resource_ip + ')').join(', ');"
     },
     {
-      "action": "system/IBM/Concert v2/Vulnerabilities/Delete findings, assessment and tickets related to vulnerabilities",
+      "action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
       "name": "DeleteHostFindings",
       "inputs": [
         {
@@ -103,8 +103,8 @@
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1797442316078,
-    "lastUpdated": 1797442316078,
+    "created": 1797443035285,
+    "lastUpdated": 1797443035285,
     "layout": "flow",
     "updatedByUsername": "concert-demo-kit",
     "numberOfBlocks": 4,
