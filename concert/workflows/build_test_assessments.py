@@ -29,7 +29,10 @@ blocks = [
     {"action": "system/IBM/Concert v2/Vulnerabilities/List Vulnerability Assessments", "name": "ListAssessments",
      "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "Body", "value": "$list_body"}]},
     {"name": "Summarize", "function":
-        "let r = $ListAssessments.result || {};\n"
+        "let raw = $ListAssessments;\n"
+        "$raw_output = (typeof raw === 'string' ? raw : JSON.stringify(raw)).slice(0, 3000);\n"
+        "let r = (raw && raw.result) || {};\n"
+        "if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {}; } }\n"
         "let items = r.vulnerability_assessments || [];\n"
         "$result_keys = Object.keys(r).join(', ');\n"
         "$item_count = items.length;\n"
@@ -41,9 +44,10 @@ blocks = [
 
 variables = [
     var("concert_auth", "string", '""', inp=True, required=True, meta=CONCERT_AUTH),
-    var("body_json", "string", json.dumps('{"page_size": 5}'), inp=True, required=True),
+    var("body_json", "string", json.dumps('{}'), inp=True, required=True),
     var("cve", "string", '""', inp=True),
     var("list_body", "object", "{}"),
+    var("raw_output", "string", '""', out=True),
     var("result_keys", "string", '""', out=True),
     var("item_count", "number", "0", out=True),
     var("pagination", "string", '""', out=True),
