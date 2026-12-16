@@ -2,8 +2,8 @@
 
     python3 concert/workflows/build_test_assessments.py concert/workflows/Test_Concert_Vulnerability_Assessments.json
 
-A one-block probe: runs IBM/Concert v2/Vulnerabilities/List Vulnerability
-Assessments and returns the first items, so we can see the fields the Demo 2
+A probe: runs Environment Definitions/Get All Runtimes of an Environment and
+Get CVEs for the Runtime and returns what they give, so we can see the fields the Demo 2
 "close the finding" step will use. Read-only: it changes nothing in Concert.
 """
 import json
@@ -23,35 +23,44 @@ def var(name, typ, value, inp=False, out=False, required=False, meta=None):
     return v
 
 
+ENV = "system/IBM/Concert v2/Environment Definitions"
+
+
+def dump(expr):
+    return "(function (x) { return (typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 3000); })(" + expr + ")"
+
+
 blocks = [
-    {"action": "comment", "value": "Read-only probe for the Demo 2 close step: lists vulnerability assessments and returns the first few."},
-    {"name": "BuildBody", "function": "$list_body = JSON.parse($body_json);"},
-    {"action": "system/IBM/Concert v2/Vulnerabilities/List Vulnerability Assessments", "name": "ListAssessments",
-     "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "Body", "value": "$list_body"}]},
+    {"action": "comment", "value": "Read-only probe for the Demo 2 close step: lists an environment's runtimes (hosts) and one runtime's CVEs."},
+    {"action": "if", "name": "IfEnvironment", "condition": "$environment_id !== ''", "then": [
+        {"action": f"{ENV}/Get All Runtimes of an Environment", "name": "GetRuntimes",
+         "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "environment_id", "value": "$environment_id"}]},
+        {"name": "DumpRuntimes", "function": "$raw_runtimes = " + dump("$GetRuntimes") + ";"},
+    ], "else": []},
+    {"action": f"{ENV}/Get CVEs for the Runtime", "name": "GetRuntimeCves",
+     "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "runtime_id", "value": "$runtime_id"}]},
     {"name": "Summarize", "function":
-        "let raw = $ListAssessments;\n"
-        "$raw_output = (typeof raw === 'string' ? raw : JSON.stringify(raw)).slice(0, 3000);\n"
-        "let r = (raw && raw.result) || {};\n"
-        "if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {}; } }\n"
-        "let items = r.vulnerability_assessments || [];\n"
-        "$result_keys = Object.keys(r).join(', ');\n"
+        "$raw_cves = " + dump("$GetRuntimeCves") + ";\n"
+        "let r = $GetRuntimeCves && $GetRuntimeCves.result;\n"
+        "if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }\n"
+        "let items = [];\n"
+        "if (Array.isArray(r)) items = r;\n"
+        "else if (r) { for (let k in r) { if (Array.isArray(r[k])) { items = r[k]; $list_field = k; break; } } }\n"
         "$item_count = items.length;\n"
-        "$pagination = JSON.stringify(r.pagination == null ? null : r.pagination);\n"
-        "$first_items = JSON.stringify(items.slice(0, 3), null, 1);\n"
-        "let match = items.filter(function (a) { return String(a.cve || '') === $cve; });\n"
-        "$matching_cve = JSON.stringify(match.slice(0, 3), null, 1);"},
+        "$first_item = JSON.stringify(items[0] || null, null, 1);\n"
+        "$matching_cve = JSON.stringify(items.filter(function (a) { return JSON.stringify(a).indexOf($cve) >= 0; }).slice(0, 2), null, 1);"},
 ]
 
 variables = [
     var("concert_auth", "string", '""', inp=True, required=True, meta=CONCERT_AUTH),
-    var("body_json", "string", json.dumps('{}'), inp=True, required=True),
-    var("cve", "string", '""', inp=True),
-    var("list_body", "object", "{}"),
-    var("raw_output", "string", '""', out=True),
-    var("result_keys", "string", '""', out=True),
+    var("runtime_id", "string", json.dumps("41d034bc-a74a-4a9f-94a0-d39a0694d964"), inp=True, required=True),
+    var("environment_id", "string", '""', inp=True),
+    var("cve", "string", json.dumps("CVE-2026-138854"), inp=True),
+    var("raw_runtimes", "string", '""', out=True),
+    var("raw_cves", "string", '""', out=True),
+    var("list_field", "string", '""', out=True),
     var("item_count", "number", "0", out=True),
-    var("pagination", "string", '""', out=True),
-    var("first_items", "string", '""', out=True),
+    var("first_item", "string", '""', out=True),
     var("matching_cve", "string", '""', out=True),
 ]
 
@@ -63,8 +72,8 @@ flow = {
     "blocks": blocks,
     "variables": variables,
     "meta": {"workerGroup": "default", "created": now, "lastUpdated": now, "layout": "flow",
-             "updatedByUsername": "concert-demo-kit", "numberOfBlocks": 3, "version": 5,
-             "description": "Read-only probe: lists Concert vulnerability assessments and returns the first items."},
+             "updatedByUsername": "concert-demo-kit", "numberOfBlocks": 6, "version": 5,
+             "description": "Read-only probe: lists an environment's runtimes and one runtime's CVEs."},
     "finally": None,
 }
 with open(out, "w") as f:
