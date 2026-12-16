@@ -1,0 +1,115 @@
+{
+  "name": "Concert_Clear_Host_Findings",
+  "platform": "node",
+  "blocks": [
+    {
+      "action": "comment",
+      "value": "Deletes the Concert vulnerability findings of the listed VM hosts. hosts_json: [{resource_name, resource_ip}, ...]"
+    },
+    {
+      "name": "BuildBody",
+      "function": "const hosts = JSON.parse($hosts_json);\nif (!Array.isArray(hosts) || hosts.length === 0 || hosts.length > 100) {\n    throw new Error('hosts_json must be a JSON array of 1 to 100 {resource_name, resource_ip} objects.');\n}\nconst comps = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n$delete_body = { type: 'host', prune: false, components: comps };\n$hosts_cleared = comps.map(c => c.resource_name + ' (' + c.resource_ip + ')').join(', ');"
+    },
+    {
+      "action": "system/IBM/Concert v2/Vulnerabilities/Delete findings, assessment and tickets related to vulnerabilities",
+      "name": "DeleteHostFindings",
+      "inputs": [
+        {
+          "name": "authKey",
+          "value": "$concert_auth"
+        },
+        {
+          "name": "Body",
+          "value": "$delete_body"
+        }
+      ]
+    },
+    {
+      "name": "Report",
+      "function": "const r = $DeleteHostFindings.result;\n$response = ((typeof r === 'string' ? r : JSON.stringify(r)) || '').slice(0, 2000);\n$message = 'Deleted vulnerability findings in Concert for: ' + $hosts_cleared;"
+    }
+  ],
+  "variables": [
+    {
+      "name": "concert_auth",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\"",
+      "meta": {
+        "authType": "IBM/ConcertAPIKey",
+        "subType": "authentication"
+      }
+    },
+    {
+      "name": "hosts_json",
+      "required": true,
+      "isInput": true,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"[{\\\"resource_name\\\": \\\"concert-demo-app-1\\\", \\\"resource_ip\\\": \\\"172.31.80.200\\\"}, {\\\"resource_name\\\": \\\"concert-demo-app-2\\\", \\\"resource_ip\\\": \\\"172.31.0.201\\\"}]\""
+    },
+    {
+      "name": "delete_body",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "object"
+      },
+      "value": "{}"
+    },
+    {
+      "name": "hosts_cleared",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "message",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "response",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    }
+  ],
+  "meta": {
+    "workerGroup": "default",
+    "created": 1797442316078,
+    "lastUpdated": 1797442316078,
+    "layout": "flow",
+    "updatedByUsername": "concert-demo-kit",
+    "numberOfBlocks": 4,
+    "version": 5,
+    "description": "Deletes the Concert vulnerability findings of the listed VM hosts (default: the two demo hosts)."
+  },
+  "finally": null
+}
