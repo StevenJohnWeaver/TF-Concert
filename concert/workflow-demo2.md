@@ -123,3 +123,19 @@ Step 13 body, in the same shape as IBM's *Monitor Remediation Action Status* tem
 The script can't call Concert, so step 13 is a stand-in: it POSTs a small JSON
 result to `CONCERT_CALLBACK_URL` (or prints it). Everything else is the same
 call, in the same order.
+
+## Planned: close the finding in Concert after the apply
+
+A ConcertDef scan can't report a clean host (rows without a CVE are rejected),
+so after a fix that clears every CVE the old findings stay open. The workflow
+will close them itself. API calls captured from the Concert UI (3.1.0, 16 Dec 2026):
+
+- **List a host's findings:** `GET /core/api/v2/runtimes/{runtime_id}/cve_findings?page_number=1&page_size=50&sort_by=priority&sort_direction=desc&source=false`.
+  Each item has `id`, `findings_id`, `assessment_id`, `cve`, `assessment_status` ("Open"),
+  `environment_name`, `source_entity_id` (= the runtime ID) and `source_entity_name` (= the host's Name tag).
+- **Close one:** `PATCH /ingestion/api/v1/vulnerability_assessments` with
+  `{"assessments":[{"findings_id":…,"id":…,"assessment_id":…,"status":"Closed","application_id":"","cve":…,"comment":…}]}`,
+  all three IDs copied from the finding.
+- **Still needed:** the runtime IDs of the environment's hosts (likely
+  `GET /core/api/v1/environments/{environment_id}/runtimes`), and the IBM
+  integration's block names for these calls.
