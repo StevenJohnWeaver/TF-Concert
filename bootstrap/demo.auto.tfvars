@@ -24,6 +24,7 @@ create_oidc_provider = false
 # docs/runbook.md), add it back here temporarily.
 approved_amis = [
   "ami-02771ddfb8e749b97", # patched: al2023-ami-2023.12.20261127.0-kernel-6.1
+  "ami-0152204c1a187337c", # TEMPORARY (full reset): vulnerable June image; remove after the rebuild
 ]
 
 # Amazon Inspector for Demo 2's finding (inspector.tf). Set

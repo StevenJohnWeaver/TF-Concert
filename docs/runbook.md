@@ -84,7 +84,13 @@ vulnerable image back, and the policy, correctly, won't allow that. So:
 2. `source .env && scripts/reset.sh --ami "$VULNERABLE_AMI"`. This commits to `main` and closes leftover `concert/*` PRs.
 3. Confirm the resulting run in HCP Terraform.
 4. Remove the vulnerable AMI from `approved_amis` again, commit, and confirm the `concert-demo-bootstrap` run.
-5. Wait for Inspector to scan the new instances (Inspector → Resources coverage), then rerun *Fetch Scan files from AWS Inspector* so Protect shows the finding again.
+5. Clear Concert: Protect → **Environment inventory** → delete `aws-sandbox-us-east-1` (this removes its hosts and CVE findings), then **Define environment → From resources** again with the same name (description `Concert and HCP Terraform demo sandbox, AWS us-east-1`, purpose Development, no tags). The name must match exactly: uploads to a missing environment are accepted but produce nothing.
+6. Wait for Inspector to scan the new instances (Inspector → Resources coverage), then run *Ingest_Inspector_Findings_to_Concert* so Protect shows the findings again.
+
+The instances keep fixed private IPs (`private_ip_host_number`, default
+`.200` and `.201` in their subnets) and Concert names them after their Name tag
+(`concert-demo-app-1`, `-2`), so a rebuild updates the same two hosts instead
+of adding new ones. Step 5 is still the way to clear old findings.
 
 **Timing:** after the ingestion run, Protect's event log shows the *VM scan
 (Ingestion)* as *Processing completed* within a minute, but the findings only

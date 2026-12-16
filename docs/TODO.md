@@ -5,11 +5,11 @@
 - [x] Automate it: `Ingest_Inspector_Findings_to_Concert` (build_inspector_ingest.py) — confirmed 3 Dec 2026: one run exports, converts and uploads 1,382 rows / 290 CVEs, identical to the manual upload
 - [x] Rehearse Demo 2 with `scripts/demo2.sh` (PR #2: check passed, merged, both instances replaced; patched instances have 0 Inspector findings)
 - [ ] Demo 2 Concert workflow: generated + tested offline (`Concert_HCP_Terraform_Demo2`); import and run it in Concert
-- [ ] **Concert clean-up / complete reset (next session).** Each rebuild gives new private IPs → new hosts → findings accumulate.
-  - Stable host identity: fixed `private_ip` per instance in `terraform/main.tf`; ConcertDef *Host Name* = Name tag (`concert-demo-app-1/-2`) in the converter and the ingestion workflow
-  - Find what removes old entries: delete hosts in Environment inventory → Hosts, or delete/recreate the `aws-sandbox-us-east-1` environment (IBM block *Delete an Environment* exists); check whether findings go with them
-  - Upload an empty scan after remediation (ingestion currently skips when there are no findings) so Concert can close a host's findings
-  - Then: Run test 2 (Demo 2 workflow, remediated path) — the stack is back on the June AMI and Inspector has findings
+- [x] **Concert clean-up / complete reset.** Deleting the `aws-sandbox-us-east-1` environment removes its hosts and CVE findings, and recreating it brings none back (confirmed 16 Dec 2026). Now runbook "Full reset" step 5.
+- [x] Stable host identity: fixed `private_ip` per instance (`terraform/main.tf`, `.200`/`.201`); ConcertDef *Host Name* = Name tag in the converter and the ingestion workflow
+- [ ] Roll out the fixed IPs as a full reset (16 Dec): approve the June AMI → apply bootstrap → push `terraform/` → confirm the app run → remove the approval → apply bootstrap → re-import the ingestion workflow → ingest
+- [ ] Optional: upload an empty scan after remediation (ingestion currently skips when there are no findings) to see whether Concert closes a host's findings
+- [ ] Then: end-to-end check after the HCP Terraform outage: Demo 1 workflow (blocked + allowed), then test 2 (Demo 2 workflow, remediated path)
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
 
 - [ ] Write up the bug report below (ready: confirmed before/after)

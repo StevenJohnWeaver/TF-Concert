@@ -12,7 +12,9 @@ scan -> Virtual machine, Scan source "Others", environment
 "aws-sandbox-us-east-1".
 
 Output columns match IBM's "Fetch Scan files from AWS Inspector as ConcertDef"
-template: one row per CVE and package, hosts identified by private IP.
+template: one row per CVE and package. Hosts are identified by private IP
+(fixed in ../terraform) and named after their Name tag, so a rebuilt instance
+is the same host to Concert.
 """
 import argparse
 import csv
@@ -38,6 +40,11 @@ def parse_fixed(s):  # name[epoch:version-release]
     return (m.group(1), m.group(2)) if m else (s, "")
 
 
+def name_tag(tags):  # Resource Tags: "Name:concert-demo-app-1, role:app, ..."
+    m = re.search(r"(?:^|,)\s*Name:([^,]*)", tags or "")
+    return m.group(1).strip() if m else ""
+
+
 def convert(rows, severities):
     out = []
     for r in rows:
@@ -51,6 +58,7 @@ def convert(rows, severities):
         if r.get("Status") and r["Status"].upper() != "ACTIVE":
             continue
         ip = (r.get("Resource Private Ipv4") or r.get("Resource Public Ipv4") or "").split(",")[0].strip()
+        host = name_tag(r.get("Resource Tags", "")) or ip
         score = r.get("NVD CVSS3 Score") or r.get("Vendor CVSS3 Score") or r.get("Inspector Score") or ""
         installed = {parse_installed(x)[0]: parse_installed(x) for x in split_list(r.get("Package Installed Version", ""))}
         fixed = {parse_fixed(x)[0]: parse_fixed(x)[1] for x in split_list(r.get("Fixed in Version", ""))}
@@ -62,7 +70,7 @@ def convert(rows, severities):
                 "severity": r.get("Severity", ""), "Score": score,
                 "hasFix": (r.get("Fix Available") or "N")[0],
                 "Fixed Version": fixed.get(pkg, ""), "Description": r.get("Title", ""),
-                "Host Name": ip, "recommended_advisory": "",
+                "Host Name": host, "recommended_advisory": "",
             })
     return out
 
@@ -84,7 +92,7 @@ def main():
         w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         w.writerows(out)
-    hosts = sorted({o["Host IPAddress"] for o in out})
+    hosts = sorted({f'{o["Host Name"]} ({o["Host IPAddress"]})' for o in out})
     print(f"wrote {a.out}: {len(out)} rows, {len({o['CVE'] for o in out})} CVEs, hosts {', '.join(hosts)}")
 
 

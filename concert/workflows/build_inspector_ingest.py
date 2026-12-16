@@ -7,7 +7,8 @@ Starts from IBM's "Fetch Scan files from AWS Inspector" (v3.1.0) and keeps its
 report export, wait and S3 download blocks. Changes:
 
   * Function_1 converts the Inspector CSV report to Concert's ConcertDef VM-scan
-    CSV (one row per CVE and package, hosts by private IP), the same output as
+    CSV (one row per CVE and package, hosts by private IP and named after their
+    Name tag), the same output as
     scripts/inspector_to_concertdef.py. CRITICAL/HIGH only by default.
   * The upload is sent like Concert's own "Upload vulnerability scan" form:
     metadata {"scanner_name":"others","environment_name":<environment_name>}.
@@ -52,6 +53,11 @@ function parse_fixed(s) {  // name[epoch:version-release]
     return m ? [m[1], m[2]] : [s, ""];
 }
 
+function name_tag(tags) {  // Resource Tags: "Name:concert-demo-app-1, role:app, ..."
+    let m = String(tags == null ? "" : tags).match(/(?:^|,)\s*Name:([^,]*)/);
+    return m ? m[1].trim() : "";
+}
+
 function to_concertdef(rows) {
     let wanted = String(SEVERITIES || "").split(",").map(x => x.trim().toUpperCase()).filter(x => x);
     let out = [];
@@ -63,6 +69,7 @@ function to_concertdef(rows) {
         if (r["Resource Type"] && r["Resource Type"] !== "AWS_EC2_INSTANCE") continue;
         if (r["Status"] && String(r["Status"]).toUpperCase() !== "ACTIVE") continue;
         let ip = String(r["Resource Private Ipv4"] || r["Resource Public Ipv4"] || "").split(",")[0].trim();
+        let host = name_tag(r["Resource Tags"]) || ip;
         let score = r["NVD CVSS3 Score"] || r["Vendor CVSS3 Score"] || r["Inspector Score"] || "";
         let installed = {}, fixed = {};
         split_list(r["Package Installed Version"]).forEach(x => { let p = parse_installed(x); installed[p[0]] = p; });
@@ -77,7 +84,7 @@ function to_concertdef(rows) {
                 "severity": r["Severity"] || "", "Score": score,
                 "hasFix": String(r["Fix Available"] || "N").charAt(0),
                 "Fixed Version": fixed[pkg] || "", "Description": r["Title"] || "",
-                "Host Name": ip, "recommended_advisory": ""
+                "Host Name": host, "recommended_advisory": ""
             });
         }
     }
