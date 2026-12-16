@@ -15,7 +15,7 @@
 - [x] Demo 2 to the December image (PR #5): 0 CRITICAL/HIGH left, so ingestion skipped and Concert kept the old findings (16 Dec)
 - [x] Tested a "clean host" scan: ConcertDef rows with the hosts and empty CVE fields are rejected ("File parsing wasn't successful because required fields are missing", 16 Dec). An empty scan can't close a host's findings, so going June → December (0 findings) leaves the old CVEs open
 - [x] ~~Close via assessment state~~: no IBM block exposes the finding IDs for VM hosts (see concert/workflow-demo2.md). Instead: **Concert_Clear_Host_Findings** (Vulnerabilities / Delete Findings, Assessment and Tickets Related to Vulnerabilities, type host) — confirmed 16 Dec on concert-demo-app-1
-- [ ] Ingestion workflow now clears demo hosts that have no findings in the report (needs `concert_auth`). Re-import, run once with both hosts clean (December image) and confirm concert-demo-app-2 clears
+- [x] Ingestion workflow clears demo hosts with no findings in the report (needs `concert_auth`), one host per call — confirmed 16 Dec: both hosts on the December image cleared, Concert now shows 0 CVEs
 - [ ] Ingestion now falls back to all severities when CRITICAL/HIGH is empty, so Concert gets a newer scan of the hosts and closes the fixed findings (it closed CVE-2026-64564 this way after PR #4). Re-import and confirm
 - [ ] Then: end-to-end check after the HCP Terraform outage: Demo 1 workflow (blocked + allowed), then test 2 (Demo 2 workflow, remediated path)
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
@@ -33,6 +33,11 @@ form offers Nessus, Qualys, Microsoft Defender for Cloud and Others, but not AWS
 Inspector, and requires an **environment**, which the template never sends.
 The same findings converted to **ConcertDef** and uploaded as **Others** to an
 environment appear immediately: 1,382 rows, 290 CVEs, both hosts.
+
+**Also:** the Delete Findings call (`/ingestion/api/v1/vulnerabilities/delete`,
+type host) failed with HTTP 500 "Error fetching details for the given
+components" for two hosts in one call, one of them already empty; the same
+hosts one per call worked.
 
 **Also (feature gap):** a ConcertDef VM scan can't report a host with no
 findings. Rows without a CVE are rejected ("required fields are missing"), so

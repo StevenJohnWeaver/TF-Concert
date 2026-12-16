@@ -4,29 +4,60 @@
   "blocks": [
     {
       "action": "comment",
-      "value": "Deletes the Concert vulnerability findings of the listed VM hosts. hosts_json: [{resource_name, resource_ip}, ...]"
+      "value": "Deletes the Concert vulnerability findings of the listed VM hosts, one call per host. hosts_json: [{resource_name, resource_ip}, ...]"
     },
     {
-      "name": "BuildBody",
-      "function": "const hosts = JSON.parse($hosts_json);\nif (!Array.isArray(hosts) || hosts.length === 0 || hosts.length > 100) {\n    throw new Error('hosts_json must be a JSON array of 1 to 100 {resource_name, resource_ip} objects.');\n}\nconst comps = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n$delete_body = { type: 'host', prune: false, components: comps };\n$hosts_cleared = comps.map(c => c.resource_name + ' (' + c.resource_ip + ')').join(', ');"
+      "name": "ParseHosts",
+      "function": "const hosts = JSON.parse($hosts_json);\nif (!Array.isArray(hosts) || hosts.length === 0) {\n    throw new Error('hosts_json must be a JSON array of {resource_name, resource_ip} objects.');\n}\n$host_list = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n$host_count = hosts.length;\n$host_i = 0;"
     },
     {
-      "action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
-      "name": "DeleteHostFindings",
-      "inputs": [
+      "action": "while",
+      "name": "ForEachHost",
+      "condition": "$host_i < $host_count",
+      "blocks": [
         {
-          "name": "authKey",
-          "value": "$concert_auth"
+          "name": "BuildBody",
+          "function": "const h = $host_list[$host_i];\n$host_name = h.resource_name;\n$delete_body = { type: 'host', prune: false, components: [h] };"
         },
         {
-          "name": "Body",
-          "value": "$delete_body"
+          "action": "try",
+          "name": "TryDelete",
+          "try": [
+            {
+              "action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
+              "name": "DeleteHostFindings",
+              "inputs": [
+                {
+                  "name": "authKey",
+                  "value": "$concert_auth"
+                },
+                {
+                  "name": "Body",
+                  "value": "$delete_body"
+                }
+              ]
+            },
+            {
+              "name": "NoteCleared",
+              "function": "$hosts_cleared = $hosts_cleared + ($hosts_cleared ? ', ' : '') + $host_name;"
+            }
+          ],
+          "catch": [
+            {
+              "name": "NoteFailed",
+              "function": "$hosts_failed = $hosts_failed + ($hosts_failed ? ', ' : '') + $host_name;"
+            }
+          ]
+        },
+        {
+          "name": "NextHost",
+          "function": "$host_i = $host_i + 1;"
         }
       ]
     },
     {
       "name": "Report",
-      "function": "const r = $DeleteHostFindings.result;\n$response = ((typeof r === 'string' ? r : JSON.stringify(r)) || '').slice(0, 2000);\n$message = 'Deleted vulnerability findings in Concert for: ' + $hosts_cleared;"
+      "function": "$message = ($hosts_cleared ? 'Deleted vulnerability findings in Concert for: ' + $hosts_cleared + '.' : 'Nothing deleted.') +\n    ($hosts_failed ? ' Failed (see the log): ' + $hosts_failed + '.' : '');"
     }
   ],
   "variables": [
@@ -68,7 +99,62 @@
       "value": "{}"
     },
     {
+      "name": "host_list",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "any"
+      },
+      "value": "[]"
+    },
+    {
+      "name": "host_count",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "host_i",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "number"
+      },
+      "value": "0"
+    },
+    {
+      "name": "host_name",
+      "required": false,
+      "isInput": false,
+      "isOutput": false,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
       "name": "hosts_cleared",
+      "required": false,
+      "isInput": false,
+      "isOutput": true,
+      "level": "INTERMEDIATE",
+      "type": {
+        "type": "string"
+      },
+      "value": "\"\""
+    },
+    {
+      "name": "hosts_failed",
       "required": false,
       "isInput": false,
       "isOutput": true,
@@ -88,26 +174,15 @@
         "type": "string"
       },
       "value": "\"\""
-    },
-    {
-      "name": "response",
-      "required": false,
-      "isInput": false,
-      "isOutput": true,
-      "level": "INTERMEDIATE",
-      "type": {
-        "type": "string"
-      },
-      "value": "\"\""
     }
   ],
   "meta": {
     "workerGroup": "default",
-    "created": 1797443035285,
-    "lastUpdated": 1797443035285,
+    "created": 1797443733924,
+    "lastUpdated": 1797443733924,
     "layout": "flow",
     "updatedByUsername": "concert-demo-kit",
-    "numberOfBlocks": 4,
+    "numberOfBlocks": 10,
     "version": 5,
     "description": "Deletes the Concert vulnerability findings of the listed VM hosts (default: the two demo hosts)."
   },

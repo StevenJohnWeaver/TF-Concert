@@ -32,31 +32,48 @@ def var(name, typ, value, inp=False, out=False, required=False, meta=None):
     return v
 
 
+# One host per call: Concert can fail a multi-host call as a whole (HTTP 500,
+# "Error fetching details for the given components").
 blocks = [
-    {"action": "comment", "value": "Deletes the Concert vulnerability findings of the listed VM hosts. hosts_json: [{resource_name, resource_ip}, ...]"},
-    {"name": "BuildBody", "function":
+    {"action": "comment", "value": "Deletes the Concert vulnerability findings of the listed VM hosts, one call per host. hosts_json: [{resource_name, resource_ip}, ...]"},
+    {"name": "ParseHosts", "function":
         "const hosts = JSON.parse($hosts_json);\n"
-        "if (!Array.isArray(hosts) || hosts.length === 0 || hosts.length > 100) {\n"
-        "    throw new Error('hosts_json must be a JSON array of 1 to 100 {resource_name, resource_ip} objects.');\n"
+        "if (!Array.isArray(hosts) || hosts.length === 0) {\n"
+        "    throw new Error('hosts_json must be a JSON array of {resource_name, resource_ip} objects.');\n"
         "}\n"
-        "const comps = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n"
-        "$delete_body = { type: 'host', prune: false, components: comps };\n"
-        "$hosts_cleared = comps.map(c => c.resource_name + ' (' + c.resource_ip + ')').join(', ');"},
-    {"action": DELETE, "name": "DeleteHostFindings",
-     "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "Body", "value": "$delete_body"}]},
+        "$host_list = hosts.map(h => ({ resource_name: String(h.resource_name || ''), resource_ip: String(h.resource_ip || '') }));\n"
+        "$host_count = hosts.length;\n"
+        "$host_i = 0;"},
+    {"action": "while", "name": "ForEachHost", "condition": "$host_i < $host_count", "blocks": [
+        {"name": "BuildBody", "function":
+            "const h = $host_list[$host_i];\n"
+            "$host_name = h.resource_name;\n"
+            "$delete_body = { type: 'host', prune: false, components: [h] };"},
+        {"action": "try", "name": "TryDelete", "try": [
+            {"action": DELETE, "name": "DeleteHostFindings",
+             "inputs": [{"name": "authKey", "value": "$concert_auth"}, {"name": "Body", "value": "$delete_body"}]},
+            {"name": "NoteCleared", "function": "$hosts_cleared = $hosts_cleared + ($hosts_cleared ? ', ' : '') + $host_name;"},
+        ], "catch": [
+            {"name": "NoteFailed", "function": "$hosts_failed = $hosts_failed + ($hosts_failed ? ', ' : '') + $host_name;"},
+        ]},
+        {"name": "NextHost", "function": "$host_i = $host_i + 1;"},
+    ]},
     {"name": "Report", "function":
-        "const r = $DeleteHostFindings.result;\n"
-        "$response = ((typeof r === 'string' ? r : JSON.stringify(r)) || '').slice(0, 2000);\n"
-        "$message = 'Deleted vulnerability findings in Concert for: ' + $hosts_cleared;"},
+        "$message = ($hosts_cleared ? 'Deleted vulnerability findings in Concert for: ' + $hosts_cleared + '.' : 'Nothing deleted.') +\n"
+        "    ($hosts_failed ? ' Failed (see the log): ' + $hosts_failed + '.' : '');"},
 ]
 
 variables = [
     var("concert_auth", "string", '""', inp=True, required=True, meta=CONCERT_AUTH),
     var("hosts_json", "string", json.dumps(json.dumps(DEMO_HOSTS)), inp=True, required=True),
     var("delete_body", "object", "{}"),
+    var("host_list", "any", "[]"),
+    var("host_count", "number", "0"),
+    var("host_i", "number", "0"),
+    var("host_name", "string", '""'),
     var("hosts_cleared", "string", '""', out=True),
+    var("hosts_failed", "string", '""', out=True),
     var("message", "string", '""', out=True),
-    var("response", "string", '""', out=True),
 ]
 
 out = sys.argv[1]
@@ -67,7 +84,7 @@ flow = {
     "blocks": blocks,
     "variables": variables,
     "meta": {"workerGroup": "default", "created": now, "lastUpdated": now, "layout": "flow",
-             "updatedByUsername": "concert-demo-kit", "numberOfBlocks": 4, "version": 5,
+             "updatedByUsername": "concert-demo-kit", "numberOfBlocks": 10, "version": 5,
              "description": "Deletes the Concert vulnerability findings of the listed VM hosts (default: the two demo hosts)."},
     "finally": None,
 }
