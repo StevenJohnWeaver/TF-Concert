@@ -13,6 +13,8 @@
 - [ ] Check what the 296 post-fix rows are (new CVEs against the November AMI, or leftovers from the terminated instances?) and whether Concert closed the CVEs missing from the second scan, e.g. CVE-2026-64564
 - [ ] Show the owning workspace in Concert: ConcertDef has no tags column. Option: one environment per workspace (environment_name input, e.g. `tfc-concert-demo-app`)
 - [x] Demo 2 to the December image (PR #5): 0 CRITICAL/HIGH left, so ingestion skipped and Concert kept the old findings (16 Dec)
+- [x] Tested a "clean host" scan: ConcertDef rows with the hosts and empty CVE fields are rejected ("File parsing wasn't successful because required fields are missing", 16 Dec). An empty scan can't close a host's findings, so going June → December (0 findings) leaves the old CVEs open
+- [ ] Demo 2 workflow closes the finding itself: set the host findings' **Assessment state** after the apply, with the PR and run in the comment. Needs the API call: capture it in DevTools while changing one finding's state in the UI
 - [ ] Ingestion now falls back to all severities when CRITICAL/HIGH is empty, so Concert gets a newer scan of the hosts and closes the fixed findings (it closed CVE-2026-64564 this way after PR #4). Re-import and confirm
 - [ ] Then: end-to-end check after the HCP Terraform outage: Demo 1 workflow (blocked + allowed), then test 2 (Demo 2 workflow, remediated path)
 - [ ] Two dry runs from `docs/runbook.md`, then record the backup videos
@@ -30,6 +32,11 @@ form offers Nessus, Qualys, Microsoft Defender for Cloud and Others, but not AWS
 Inspector, and requires an **environment**, which the template never sends.
 The same findings converted to **ConcertDef** and uploaded as **Others** to an
 environment appear immediately: 1,382 rows, 290 CVEs, both hosts.
+
+**Also (feature gap):** a ConcertDef VM scan can't report a host with no
+findings. Rows without a CVE are rejected ("required fields are missing"), so
+after a fix that clears every CVE, the host's old findings stay open until the
+environment is deleted.
 
 **Also:** the *Define an Environment* blocks (Concert v2 and v3) document a body
 `{name, type: "ibmcloud", region, purpose, ...}`, but the API rejects any
