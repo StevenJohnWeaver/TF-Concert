@@ -126,11 +126,13 @@ const seenNames = {}, seenIps = {};
 concertdef.forEach(r => { seenNames[r["Host Name"]] = true; seenIps[r["Host IPAddress"]] = true; });
 const clean = expected.filter(h => !seenNames[h.resource_name] && !seenIps[h.resource_ip]);
 $clear_hosts = clean.length > 0;
-$clear_body = { type: "host", prune: false,
-    components: clean.map(h => ({ resource_name: String(h.resource_name || ""), resource_ip: String(h.resource_ip || "") })) };
-const cleared = !clean.length ? "" : ($concert_auth
-    ? " Cleared old findings of clean hosts: " + clean.map(h => h.resource_name).join(", ") + "."
-    : " Clean hosts (" + clean.map(h => h.resource_name).join(", ") + ") NOT cleared in Concert: set concert_auth.");
+$clear_list = clean.map(h => ({ resource_name: String(h.resource_name || ""), resource_ip: String(h.resource_ip || "") }));
+$clear_count = clean.length;
+$clear_i = 0;
+$cleared_names = "";
+$not_cleared_names = "";
+const cleared = (!clean.length || $concert_auth) ? ""
+    : " Clean hosts (" + clean.map(h => h.resource_name).join(", ") + ") NOT cleared in Concert: set concert_auth.";
 if (concertdef.length === 0) {
     $resultText = "No active CVE findings in the report; nothing to upload." + cleared;
     $csvFileContent = null;
@@ -177,10 +179,29 @@ def build(flow):
 
     walk(flow["blocks"])
     assert seen["f1"] and seen["upload"], seen
+    # One host per call: Concert fails the whole call ("Error fetching details
+    # for the given components") if any listed host has nothing left to delete.
     flow["blocks"].append({"action": "if", "name": "IfCleanHosts", "condition": "$clear_hosts === true && $concert_auth !== ''", "then": [
-        {"action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
-         "name": "ClearCleanHosts", "inputs": [{"name": "authKey", "value": "$concert_auth"},
-                                               {"name": "Body", "value": "$clear_body"}]},
+        {"action": "while", "name": "ForEachCleanHost", "condition": "$clear_i < $clear_count", "blocks": [
+            {"name": "BuildClearBody", "function":
+                "const h = $clear_list[$clear_i];\n"
+                "$clear_host_name = h.resource_name;\n"
+                "$clear_body = { type: 'host', prune: false, components: [h] };"},
+            {"action": "try", "name": "TryClearHost", "try": [
+                {"action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
+                 "name": "ClearCleanHost", "inputs": [{"name": "authKey", "value": "$concert_auth"},
+                                                      {"name": "Body", "value": "$clear_body"}]},
+                {"name": "NoteCleared", "function": "$cleared_names = $cleared_names + ($cleared_names ? ', ' : '') + $clear_host_name;"},
+            ], "catch": [
+                {"name": "NoteNotCleared", "function": "$not_cleared_names = $not_cleared_names + ($not_cleared_names ? ', ' : '') + $clear_host_name;"},
+            ]},
+            {"name": "NextCleanHost", "function": "$clear_i = $clear_i + 1;"},
+        ]},
+        {"name": "ReportCleared", "function":
+            "const parts = [];\n"
+            "if ($cleared_names) parts.push('Cleared old findings of clean hosts: ' + $cleared_names + '.');\n"
+            "if ($not_cleared_names) parts.push('Nothing to clear (or failed) for: ' + $not_cleared_names + '; see the log.');\n"
+            "$resultText = $resultText + ' ' + parts.join(' ');"},
     ], "else": []})
     for v in flow["variables"]:
         if v["name"] == "REPORT_FORMAT":
@@ -194,10 +215,11 @@ def build(flow):
     flow["variables"].append({"name": "expected_hosts_json", "required": False, "isInput": True, "isOutput": False,
                               "level": "INTERMEDIATE", "type": {"type": "string"},
                               "value": json.dumps(json.dumps(EXPECTED_HOSTS))})
-    flow["variables"].append({"name": "clear_hosts", "required": False, "isInput": False, "isOutput": False,
-                              "level": "INTERMEDIATE", "type": {"type": "boolean"}, "value": "false"})
-    flow["variables"].append({"name": "clear_body", "required": False, "isInput": False, "isOutput": False,
-                              "level": "INTERMEDIATE", "type": {"type": "object"}, "value": "{}"})
+    for name, typ, val in [("clear_hosts", "boolean", "false"), ("clear_body", "object", "{}"), ("clear_list", "any", "[]"),
+                           ("clear_count", "number", "0"), ("clear_i", "number", "0"), ("clear_host_name", "string", '""'),
+                           ("cleared_names", "string", '""'), ("not_cleared_names", "string", '""')]:
+        flow["variables"].append({"name": name, "required": False, "isInput": False, "isOutput": False,
+                                  "level": "INTERMEDIATE", "type": {"type": typ}, "value": val})
     meta = flow.setdefault("meta", {})
     meta["version"] = 5
     meta.setdefault("updatedByUsername", "concert-demo-kit")
