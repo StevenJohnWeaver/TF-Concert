@@ -99,3 +99,9 @@ includes a confirmed before/after. Evidence gathered so far:
   2. Have the ingestion fail or warn when rows lack a CVE or package, rather than reporting success.
   3. Either support the JSON report or default `REPORT_FORMAT` to CSV.
   4. Optionally, filter the report by tag; `filterCriteria: {}` exports every finding in the account.
+
+## Phase 2 (after the proof of concept)
+
+- [ ] **Scheduled ingestion:** run `Ingest_Inspector_Findings_to_Concert` on a schedule (every 4–6 h) from Concert Workflows; with clean-host clearing it also closes the loop after a fix
+- [ ] **Remediate button on a CVE:** check in the Concert UI whether an action or a finding can run a workflow. If so, have ingestion create a Concert action per HIGH/CRITICAL CVE with a fix, pre-filled for `Concert_HCP_Terraform_Demo2` (finding_id, new_ami). Alternative: ticket integration
+- [ ] **Close instead of delete:** needs `GET /core/api/v2/runtimes/{id}/cve_findings` for the finding IDs (no IBM block), then *Vulnerabilities / Update Vulnerability Assessments* with `status: "Closed"`. Look for a generic HTTP block that can send the Concert API-key header; ask IBM for a block. Then test whether a closed finding reopens on rescan
