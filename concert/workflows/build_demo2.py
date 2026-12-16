@@ -92,7 +92,7 @@ blocks = [
        "$inputs_used = 'finding_id=' + $finding_id + ', new_ami=' + $new_ami + ', merge_mode=' + $merge_mode +\n"
        "  ', apply_via=' + $apply_via + ', workspace=' + $org + '/' + $workspace + (String($action_id) ? ', action_id=' + $action_id : '');\n"
        "if (!/^ami-\\S+$/.test(String($new_ami || ''))) {\n"
-       "  throw new Error('Set new_ami to the image to move to (e.g. ami-02771ddfb8e749b97); received: \"' + $new_ami + '\"');\n"
+       "  throw new Error('Set new_ami to the image to move to (e.g. ami-0e44ec6b0201b9709); received: \"' + $new_ami + '\"');\n"
        "}"),
 
     comment("1. Find the workspace and the repo it is connected to"),
