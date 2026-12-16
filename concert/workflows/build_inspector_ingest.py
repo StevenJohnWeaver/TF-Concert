@@ -32,6 +32,11 @@ from patch_inspector_template import SRC, FIXED_HELPERS, FILTER  # noqa: E402
 
 NAME = "Ingest_Inspector_Findings_to_Concert"
 
+# The demo hosts (fixed private IPs and Name tags, see ../../terraform). Any of
+# them with no findings in a report gets its old findings deleted in Concert.
+EXPECTED_HOSTS = [{"resource_name": "concert-demo-app-1", "resource_ip": "172.31.80.200"},
+                  {"resource_name": "concert-demo-app-2", "resource_ip": "172.31.0.201"}]
+
 CONVERTER = r'''
 // Settings: edit in this block if needed.
 const SEVERITIES = "CRITICAL,HIGH";  // comma-separated; "" keeps every severity
@@ -114,9 +119,20 @@ if (concertdef.length === 0 && SEVERITIES) {
     concertdef = to_concertdef(report_rows, "");
     note = " (no " + SEVERITIES + " findings left; sent all severities so Concert rescans the hosts)";
 }
+// Expected hosts with no rows in this report are clean: a ConcertDef scan can't
+// say so, so their old findings are deleted in Concert instead (ClearCleanHosts).
+const expected = JSON.parse(String($expected_hosts_json || "[]"));
+const seenNames = {}, seenIps = {};
+concertdef.forEach(r => { seenNames[r["Host Name"]] = true; seenIps[r["Host IPAddress"]] = true; });
+const clean = expected.filter(h => !seenNames[h.resource_name] && !seenIps[h.resource_ip]);
+$clear_hosts = clean.length > 0;
+$clear_body = { type: "host", prune: false,
+    components: clean.map(h => ({ resource_name: String(h.resource_name || ""), resource_ip: String(h.resource_ip || "") })) };
+const cleared = !clean.length ? "" : ($concert_auth
+    ? " Cleared old findings of clean hosts: " + clean.map(h => h.resource_name).join(", ") + "."
+    : " Clean hosts (" + clean.map(h => h.resource_name).join(", ") + ") NOT cleared in Concert: set concert_auth.");
 if (concertdef.length === 0) {
-    $resultText = "No active CVE findings of any severity in the report. Skipping ingestion: " +
-        "Concert keeps the hosts' earlier findings until a scan with rows for them (or delete and recreate the environment).";
+    $resultText = "No active CVE findings in the report; nothing to upload." + cleared;
     $csvFileContent = null;
     $is_report_ready_to_upload = false;
 } else {
@@ -126,7 +142,7 @@ if (concertdef.length === 0) {
             " MB, over MAX_UPLOAD_MB (" + MAX_UPLOAD_MB + "). Narrow SEVERITIES in Function_1.");
     }
     $is_report_ready_to_upload = true;
-    $resultText = "SUCCESS: " + concertdef.length + " rows for environment " + $environment_name + note;
+    $resultText = "SUCCESS: " + concertdef.length + " rows for environment " + $environment_name + note + "." + cleared;
 }
 '''
 
@@ -161,12 +177,27 @@ def build(flow):
 
     walk(flow["blocks"])
     assert seen["f1"] and seen["upload"], seen
+    flow["blocks"].append({"action": "if", "name": "IfCleanHosts", "condition": "$clear_hosts === true && $concert_auth !== ''", "then": [
+        {"action": "system/IBM/Concert v2/Vulnerabilities/Delete Findings, Assessment and Tickets Related to Vulnerabilities",
+         "name": "ClearCleanHosts", "inputs": [{"name": "authKey", "value": "$concert_auth"},
+                                               {"name": "Body", "value": "$clear_body"}]},
+    ], "else": []})
     for v in flow["variables"]:
         if v["name"] == "REPORT_FORMAT":
             v["value"] = '"CSV"'
     flow["variables"].append({"name": "environment_name", "required": True, "isInput": True, "isOutput": False,
                               "level": "INTERMEDIATE", "type": {"type": "string"},
                               "value": json.dumps("aws-sandbox-us-east-1")})
+    flow["variables"].append({"name": "concert_auth", "required": False, "isInput": True, "isOutput": False,
+                              "level": "INTERMEDIATE", "type": {"type": "string"}, "value": '""',
+                              "meta": {"authType": "IBM/ConcertAPIKey", "subType": "authentication"}})
+    flow["variables"].append({"name": "expected_hosts_json", "required": False, "isInput": True, "isOutput": False,
+                              "level": "INTERMEDIATE", "type": {"type": "string"},
+                              "value": json.dumps(json.dumps(EXPECTED_HOSTS))})
+    flow["variables"].append({"name": "clear_hosts", "required": False, "isInput": False, "isOutput": False,
+                              "level": "INTERMEDIATE", "type": {"type": "boolean"}, "value": "false"})
+    flow["variables"].append({"name": "clear_body", "required": False, "isInput": False, "isOutput": False,
+                              "level": "INTERMEDIATE", "type": {"type": "object"}, "value": "{}"})
     meta = flow.setdefault("meta", {})
     meta["version"] = 5
     meta.setdefault("updatedByUsername", "concert-demo-kit")
